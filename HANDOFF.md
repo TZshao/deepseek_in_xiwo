@@ -22,7 +22,7 @@
   - 不要再把记忆、日期、会话片段或待命名塞回开头 system；会重新破坏 DeepSeek 前缀缓存。
 - 上下文预算 `CONTEXT_CHAR_BUDGET = 800000` 字符；超了按完整轮次从最旧处裁。模型上下文 1M token。
 - `userPreferences` 是用户级提示词：独立 `role: "user"`、`name: "xiwo_preferences"` 消息，按每条用户消息的隐藏快照 `message.userPreferences` 生成，每轮都放在该轮 `latest_reminder` / 用户原话之前；清空时有一条 `name` 相同的清空消息。它**不在 `buildSystemPrompt` 里**，不要强行改成 system 或合并进用户原话。`trimApiMessagesToBudget` 会把 `name === "xiwo_preferences"` 的 user 消息当轮次附属一起裁；找首/次条真正 user 时跳过它。
-- 默认用户偏好是 `web/prompts.js` 的 `defaultUserPreferences`（简短、直接、先结论/关键步骤）。状态里有 `userPreferencesExplicit`：默认未改时 `false`；保存偏好时（包括留空清空）设 `true`。`normalizeState` 对旧状态没有该标记且非空的自定义偏好会保留并视为 explicit，空值且无标记时应用新默认；清空后刷新仍为空。改默认文案格式时不要丢掉这条持久化语义。
+- 默认用户偏好是 `web/prompts.js` 的 `defaultUserPreferences`（简短、直接、先结论/关键步骤）。`freshState` 用默认值；`normalizeState` 如果本地 `userPreferences` 是字符串就原样用（包括空字符串），没有这个字段才用默认值。清空后刷新仍为空。没有 `userPreferencesExplicit` 或 legacy 迁移标记。
 - 用户级偏好 UI 在设置页最上方（`#userPreferences` / `#savePreferences`），不受家长锁限制；父提示词仍是 system 内的家长设置，二者不要混用。
 - 家长密码是真实的本地校验：`state.parentPassword`（顶级字段，4–64 位数字/英文，local 明文，和 key 同威胁模型）。首次在家长面板保存设置前必须设置；之后 gate 必须与 `state.parentPassword` 完全一致；面板里的密码输入留空保存保持原密码、填新值则替换；锁定时清空输入。旧状态没有密码时，点 gate 进入面板要求先设置。密码不进入系统提示、对话、日志或上报。
 - 函数绘图（AI 触发，学生不输入、不调参）：主模型输出隐藏 `<xiwo-plot>` JSON；`app.js` 里 `normalizePlotSpec`、`compilePlotExpression`（自写解析器，无 eval）、`buildPlotFigureHTML` 生成静态 SVG。
@@ -36,10 +36,10 @@
 
 ## 提示词配置（重要）
 
-- 全部在 `web/prompts.js` 的 `window.XIWO_PROMPTS`：默认家长提示词、旧提示词迁移列表、身份、模式规则、家长前缀、记忆 meta 规则、`<xiwo-plot>` 说明、web search/LaTeX/安全、每轮上下文文字。
+- 全部在 `web/prompts.js` 的 `window.XIWO_PROMPTS`：默认家长提示词、默认用户偏好、身份、模式规则、家长前缀、记忆 meta 规则、`<xiwo-plot>` 说明、web search/LaTeX/安全、每轮上下文文字。
 - `app.js` 只通过 `PROMPTS` 取值和动态拼接；改文案不需要动 app.js。
 - `{{model}}` 会被模型显示名替换。`<xiwo-meta>` / `<xiwo-plot>` 的标签名和字段名是前端解析协议，不是文案，不能随便改。
-- 改 `prompts.js` 的默认家长提示词，不会覆盖浏览器里已经保存过的自定义 `settings.tutorPrompt` / `chatPrompt`。旧默认文案（含旧语气/长度描述的版本）已放入 `legacyTutorPrompts` / `legacyChatPrompts`，`normalizeState` 会迁移成当前默认；自定义值不动。系统始终读取当前配置里的 system 文案。
+- 改 `prompts.js` 的默认家长提示词，不会覆盖浏览器里已经保存过的 `settings.tutorPrompt` / `chatPrompt`。没有 legacy 数组或迁移逻辑：本地有字符串就保留，没有才用当前默认值。系统始终读取当前配置里的 system 文案。
 - **层级约定（已按用户指导落地）**：`baseSystemRole` 只给 DeepSeek Learn、希沃运行环境、当前模型和“辅导型智能体”身份；`system.environment` 默认简体中文；`system.userPreferenceAuthority` 静态说明用户偏好决定语气/表达风格/人设、但不越过模式/安全/准确性/当前任务/输出协议。默认辅导提示词聚焦辅导边界与引导/答题；默认聊天提示词只有正常聊天 + “谨慎对待角色扮演，尤其情感/伦理类型果断拒绝”。不得在系统/默认模式提示词里写沉稳、口语、简短、人设等风格要求。动态 `turnContext` 和 `memoryMeta.title` 也去掉“自然”类风格词。
 - `buildTurnContext` 用 `turnContext` 配置里的 `prefix` / `titlePending`；`buildApiMessages` 的清理逻辑也读同一份，改这两项时一起生效。
 
@@ -63,7 +63,7 @@
 - 云端服务是 Python 标准库，`/xiwo/report` 只收元数据（128KB、80 events 上限），管理 API 必须 Bearer admin token（`XIWO_ADMIN_TOKEN`）；可选 `XIWO_REPORT_TOKEN` 与构建参数 `-PxiwoReportToken=...` 对齐。不要把管理口令写进 APK 或仓库。
 - 已验证（本机，无测试文件）：`node --check` Web JS；Python `py_compile`；`gradlew :app:assembleRelease :app:lintRelease`（0 error；只剩 v26 资源目录和 API33 back 属性两条无害 lint warning）；`apksigner verify` v2 签名通过；APK 内 `web/*` 与源码 SHA-256 一致；`publish_web.py` 生成并签名 v1、`verify_manifest.mjs` 通过；本地试起 `xiwo_cloud.py` 后 manifest/bundle 200、同批重复上报首次 accepted=2 第二次 duplicates=2、`summary` requests=1 / tokens=1200 / cache_rate=0.8 / logs=1、无口令 401、CORS OPTIONS 204；Chrome headless 实际页面发三轮（带偏好→改偏好→清空）确认 system 前缀不变、旧消息前缀不变、`user:xiwo_preferences → latest_reminder → user` 顺序、实际 user 原话不含偏好、清空消息落盘；DeepSeek API 的 OPTIONS 预检对 `https://appassets.androidplatform.net` 返回允许 origin。**没有写自动化测试**（按工作区约束）。
 - 1.0.1 追加核查：Chrome headless 验证首次保存必须先设家长密码、错误密码拒绝、正确密码解锁、改密后旧密码失效、留空保存保持原密码、刷新后仍生效；偏好说明只保留“可自定义全局回复风格与常用习惯”一句。Web 清单已发布到 v2（1.0.1 内置 Web 版本为 2）。
-- **随后（未编译、未发版）**的提示词/默认偏好改动已用无头浏览器核查：默认偏好注入为独立 `user:xiwo_preferences` 消息；system 无沉稳/口语/简短/人设类要求；默认聊天提示词含角色扮演警戒且缩到 71 字；改空偏好后重新加载仍为空，旧消息前缀与 system 不变。旧默认提示词已确认在 legacy 列表中，可迁移。当前工作区代码尚未重新构建 APK、未重新发布 Web bundle（清单 v2 与 APK 1.0.1 仍是上一版内容）。
+- **随后（未编译、未发版）**的提示词/默认偏好改动已用无头浏览器核查：默认偏好注入为独立 `user:xiwo_preferences` 消息；system 无沉稳/口语/简短/人设类要求；默认聊天提示词含角色扮演警戒且缩到 71 字；改空偏好后重新加载仍为空，旧消息前缀与 system 不变。当前工作区代码尚未重新构建 APK、未重新发布 Web bundle（清单 v2 与 APK 1.0.1 仍是上一版内容）。
 - 未验证：**W2 真机 WebView 内核、相机/SAF 文件选择回调、真实 DeepSeek 流式聊天、真机云端更新从下载到下次启动回滚、线上 29911 与云端服务的实际部署**。这些不能从本机构建/headless 结果推断为已通过。
 
 ## 约束 / 不要重新引入的坑

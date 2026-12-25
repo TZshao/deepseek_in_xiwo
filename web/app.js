@@ -15,9 +15,7 @@
   const PROMPTS = window.XIWO_PROMPTS;
   const DEFAULT_USER_PREFERENCES = String(PROMPTS.defaultUserPreferences || "").trim().slice(0, USER_PREF_MAX_LENGTH);
   const DEFAULT_TUTOR_PROMPT = PROMPTS.defaultTutorPrompt;
-  const LEGACY_TUTOR_PROMPTS = Array.isArray(PROMPTS.legacyTutorPrompts) ? PROMPTS.legacyTutorPrompts : [];
   const DEFAULT_CHAT_PROMPT = PROMPTS.defaultChatPrompt;
-  const LEGACY_CHAT_PROMPTS = Array.isArray(PROMPTS.legacyChatPrompts) ? PROMPTS.legacyChatPrompts : [];
   const EFFORT_VALUES = ["low", "high", "max"];
   const EFFORT_LABELS = { low: "低", high: "高", max: "最高" };
   const TUTOR_STYLE_LABELS = { guide: "引导", answer: "答题" };
@@ -276,7 +274,6 @@
         chatPrompt: DEFAULT_CHAT_PROMPT
       },
       userPreferences: DEFAULT_USER_PREFERENCES,
-      userPreferencesExplicit: false,
       parentPassword: "",
       conversations: [],
       memories: [],
@@ -414,21 +411,14 @@
       : [];
     const storedTutorPrompt = typeof rawSettings.tutorPrompt === "string" ? rawSettings.tutorPrompt : null;
     const storedChatPrompt = typeof rawSettings.chatPrompt === "string" ? rawSettings.chatPrompt : null;
-    const trimmedTutorPrompt = storedTutorPrompt ? storedTutorPrompt.trim() : storedTutorPrompt;
-    const trimmedChatPrompt = storedChatPrompt ? storedChatPrompt.trim() : storedChatPrompt;
-    const isPreviousLongTutorPrompt = Boolean(
-      trimmedTutorPrompt &&
-      trimmedTutorPrompt.startsWith("你是一位真正懂高中课程、也愿意等学生自己想明白的辅导老师。") &&
-      trimmedTutorPrompt.includes("引导方式下：")
-    );
     const settings = {
       modelId: Object.prototype.hasOwnProperty.call(MODEL_INFO, rawSettings.modelId) ? rawSettings.modelId : "deepseek-flash",
       webSearch: rawSettings.webSearch !== false,
       availableModels: rawModels.length ? rawModels : FALLBACK_MODEL_IDS.slice(),
       tutorKey: typeof rawSettings.tutorKey === "string" ? rawSettings.tutorKey : "",
       chatKey: typeof rawSettings.chatKey === "string" ? rawSettings.chatKey : "",
-      tutorPrompt: storedTutorPrompt === null || LEGACY_TUTOR_PROMPTS.includes(trimmedTutorPrompt) || isPreviousLongTutorPrompt ? DEFAULT_TUTOR_PROMPT : storedTutorPrompt,
-      chatPrompt: storedChatPrompt === null || LEGACY_CHAT_PROMPTS.includes(trimmedChatPrompt) ? DEFAULT_CHAT_PROMPT : storedChatPrompt
+      tutorPrompt: storedTutorPrompt === null ? DEFAULT_TUTOR_PROMPT : storedTutorPrompt,
+      chatPrompt: storedChatPrompt === null ? DEFAULT_CHAT_PROMPT : storedChatPrompt
     };
 
     const conversations = Array.isArray(raw.conversations)
@@ -448,17 +438,12 @@
       }
     }
 
-    const storedUserPreferences = typeof raw.userPreferences === "string"
-      ? normalizeUserPreferences(raw.userPreferences)
-      : "";
-    const hasLegacyCustomUserPreferences = typeof raw.userPreferences === "string" && storedUserPreferences.length > 0;
-    const userPreferencesExplicit = raw.userPreferencesExplicit === true || hasLegacyCustomUserPreferences;
-
     return {
       version: 1,
       settings,
-      userPreferences: userPreferencesExplicit ? storedUserPreferences : DEFAULT_USER_PREFERENCES,
-      userPreferencesExplicit,
+      userPreferences: typeof raw.userPreferences === "string"
+        ? normalizeUserPreferences(raw.userPreferences)
+        : DEFAULT_USER_PREFERENCES,
       parentPassword: normalizeParentPassword(raw.parentPassword),
       conversations,
       memories: normalizeMemories(raw.memories),
@@ -3090,7 +3075,6 @@
   function saveUserPreferences() {
     const value = normalizeUserPreferences(ui.userPreferences ? ui.userPreferences.value : "");
     state.userPreferences = value;
-    state.userPreferencesExplicit = true;
     if (ui.userPreferences) ui.userPreferences.value = value;
     scheduleSave(true);
     showToast(value ? "偏好已保存，将用于之后发送的消息" : "偏好已清空");
