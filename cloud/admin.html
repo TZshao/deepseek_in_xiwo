@@ -1,0 +1,249 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="robots" content="noindex,nofollow">
+  <title>DeepSeek Learn · 云端后台</title>
+  <style>
+    :root { color-scheme: light; --bg:#f7f7f5; --panel:#fff; --ink:#16181d; --muted:#70757e; --line:#e7e8ec; --soft:#f0f1f4; --ok:#176b4d; --warn:#8a5a09; --bad:#b42318; --accent:#1f5fd1; }
+    * { box-sizing: border-box; }
+    body { margin:0; background:var(--bg); color:var(--ink); font:14px/1.5 -apple-system,BlinkMacSystemFont,"Segoe UI","Microsoft YaHei",sans-serif; }
+    button,input,select { font:inherit; }
+    button { border:1px solid var(--line); background:#fff; color:var(--ink); border-radius:9px; padding:7px 12px; cursor:pointer; }
+    button:hover { background:var(--soft); }
+    button:disabled { opacity:.5; cursor:default; }
+    input,select { border:1px solid var(--line); background:#fff; border-radius:9px; padding:7px 10px; outline:none; }
+    input:focus,select:focus { border-color:#8bacf1; box-shadow:0 0 0 3px rgba(31,95,209,.08); }
+    code,pre { font-family:ui-monospace,SFMono-Regular,Consolas,monospace; }
+    .topbar { position:sticky; top:0; z-index:5; display:flex; align-items:center; flex-wrap:wrap; gap:12px; padding:14px 22px; background:rgba(247,247,245,.94); border-bottom:1px solid var(--line); backdrop-filter:blur(10px); }
+    .brand { display:flex; align-items:baseline; gap:8px; margin-right:auto; }
+    .brand strong { font-size:17px; letter-spacing:-.01em; }
+    .brand span { color:var(--muted); font-size:12px; }
+    .control { display:flex; align-items:center; gap:7px; }
+    #token { width:180px; }
+    #status { color:var(--muted); font-size:12px; min-width:110px; }
+    #status.is-error { color:var(--bad); }
+    main { max-width:1280px; margin:0 auto; padding:22px; }
+    .login-card { max-width:520px; margin:12vh auto 0; background:var(--panel); border:1px solid var(--line); border-radius:16px; padding:28px; text-align:center; }
+    .login-card h1 { margin:0 0 6px; font-size:20px; }
+    .login-card p { color:var(--muted); margin:0 0 18px; }
+    .login-card form { display:flex; gap:8px; justify-content:center; }
+    .login-card input { flex:1; max-width:300px; }
+    .cards { display:grid; grid-template-columns:repeat(4, minmax(0, 1fr)); gap:12px; margin-bottom:18px; }
+    .card { background:var(--panel); border:1px solid var(--line); border-radius:14px; padding:15px 16px; }
+    .card__label { color:var(--muted); font-size:12px; }
+    .card__value { margin-top:4px; font-size:24px; font-weight:650; letter-spacing:-.02em; font-variant-numeric:tabular-nums; }
+    .card__hint { color:var(--muted); font-size:11px; margin-top:2px; }
+    .grid { display:grid; grid-template-columns:1fr 1fr; gap:18px; }
+    .panel { background:var(--panel); border:1px solid var(--line); border-radius:14px; padding:16px 18px; margin-bottom:18px; overflow:hidden; }
+    .panel__head { display:flex; align-items:center; gap:10px; margin-bottom:12px; }
+    .panel__head h2 { font-size:14px; margin:0; margin-right:auto; }
+    .panel__head .hint { color:var(--muted); font-size:12px; }
+    .table-wrap { overflow-x:auto; }
+    table { width:100%; border-collapse:collapse; font-size:12.5px; }
+    th { text-align:left; color:var(--muted); font-weight:500; padding:0 10px 8px 0; border-bottom:1px solid var(--line); white-space:nowrap; }
+    td { padding:9px 10px 9px 0; border-bottom:1px solid var(--soft); vertical-align:top; }
+    tr:last-child td { border-bottom:0; }
+    td.num, th.num { text-align:right; font-variant-numeric:tabular-nums; padding-right:0; }
+    .empty { color:var(--muted); text-align:center; padding:20px 0; }
+    .pill { display:inline-block; padding:1px 7px; border-radius:999px; font-size:11px; background:var(--soft); color:var(--muted); }
+    .pill--error { background:#fee4e2; color:var(--bad); }
+    .pill--warn { background:#fef0c7; color:var(--warn); }
+    .pill--info { background:#e7effd; color:var(--accent); }
+    .pill--debug { background:var(--soft); color:var(--muted); }
+    .mono { font-family:ui-monospace,SFMono-Regular,Consolas,monospace; font-size:11px; color:var(--muted); }
+    details summary { cursor:pointer; color:var(--accent); white-space:nowrap; }
+    details pre { max-width:520px; max-height:240px; overflow:auto; margin:8px 0 0; padding:10px; background:var(--soft); border-radius:8px; white-space:pre-wrap; word-break:break-word; color:var(--ink); font-size:11px; }
+    .wrap-msg { max-width:390px; overflow-wrap:anywhere; }
+    @media (max-width: 980px) { .cards { grid-template-columns:repeat(2, minmax(0, 1fr)); } .grid { grid-template-columns:1fr; } }
+    @media (max-width: 620px) { main { padding:14px; } .topbar { padding:12px 14px; } .brand { width:100%; } #token { width:130px; } .cards { grid-template-columns:1fr 1fr; } }
+  </style>
+</head>
+<body>
+  <header class="topbar">
+    <div class="brand"><strong>DeepSeek Learn</strong><span>云端后台 · 日志与用量</span></div>
+    <div class="control">
+      <input id="token" type="password" placeholder="管理口令" autocomplete="off" aria-label="管理口令">
+      <button id="login" type="button">进入</button>
+    </div>
+    <div class="control">
+      <select id="days" aria-label="统计范围">
+        <option value="1">最近 24 小时</option>
+        <option value="7" selected>最近 7 天</option>
+        <option value="30">最近 30 天</option>
+        <option value="90">最近 90 天</option>
+      </select>
+      <button id="refresh" type="button" disabled>刷新</button>
+    </div>
+    <span id="status" role="status">请输入管理口令</span>
+  </header>
+
+  <main>
+    <section class="login-card" id="loginCard">
+      <h1>开发者后台</h1>
+      <p>管理口令只在本次浏览器会话里使用，不会写进网址或页面存储之外的地方。</p>
+      <form id="loginForm">
+        <input id="tokenInline" type="password" placeholder="管理口令" autocomplete="off" aria-label="管理口令">
+        <button type="submit">进入</button>
+      </form>
+    </section>
+
+    <div id="dashboard" hidden>
+      <section class="cards" aria-label="汇总">
+        <article class="card"><div class="card__label">对话请求</div><div class="card__value" id="cRequests">—</div><div class="card__hint" id="hRequests"></div></article>
+        <article class="card"><div class="card__label">总 tokens</div><div class="card__value" id="cTokens">—</div><div class="card__hint" id="hTokens"></div></article>
+        <article class="card"><div class="card__label">前缀缓存命中率</div><div class="card__value" id="cCache">—</div><div class="card__hint" id="hCache"></div></article>
+        <article class="card"><div class="card__label">失败请求</div><div class="card__value" id="cFailed">—</div><div class="card__hint">含手动打断或网络错误</div></article>
+        <article class="card"><div class="card__label">日志</div><div class="card__value" id="cLogs">—</div><div class="card__hint" id="hLogs"></div></article>
+        <article class="card"><div class="card__label">活跃设备</div><div class="card__value" id="cDevices">—</div><div class="card__hint" id="hDevices"></div></article>
+        <article class="card"><div class="card__label">输入 tokens</div><div class="card__value" id="cPrompt">—</div><div class="card__hint" id="hPrompt"></div></article>
+        <article class="card"><div class="card__label">输出 tokens</div><div class="card__value" id="cCompletion">—</div><div class="card__hint" id="hCompletion"></div></article>
+      </section>
+
+      <div class="grid">
+        <section class="panel">
+          <div class="panel__head"><h2>按模型</h2><span class="hint" id="rangeHint"></span></div>
+          <div class="table-wrap"><table id="modelTable"></table></div>
+        </section>
+        <section class="panel">
+          <div class="panel__head"><h2>按天</h2><span class="hint">UTC 日期</span></div>
+          <div class="table-wrap"><table id="dayTable"></table></div>
+        </section>
+      </div>
+
+      <section class="panel">
+        <div class="panel__head">
+          <h2>日志</h2>
+          <select id="logLevel" aria-label="日志等级">
+            <option value="">全部等级</option>
+            <option value="error">error</option>
+            <option value="warn">warn</option>
+            <option value="info">info</option>
+            <option value="debug">debug</option>
+          </select>
+        </div>
+        <div class="table-wrap"><table id="logTable"></table></div>
+      </section>
+
+      <section class="panel">
+        <div class="panel__head"><h2>最近用量</h2><span class="hint">最多显示最近 100 条</span></div>
+        <div class="table-wrap"><table id="usageTable"></table></div>
+      </section>
+    </div>
+  </main>
+
+  <script>
+    (() => {
+      "use strict";
+      const $ = (selector) => document.querySelector(selector);
+      const API = "/xiwo/admin/api";
+      let token = "";
+      try { token = sessionStorage.getItem("xiwo_admin_token") || ""; } catch (error) { token = ""; }
+      const tokenInputs = [$("#token"), $("#tokenInline")];
+      const numberFormat = new Intl.NumberFormat("zh-CN");
+      const timeFormat = new Intl.DateTimeFormat("zh-CN", { hour12: false, year: "numeric", month: "2-digit", day: "2-digit", hour: "2-digit", minute: "2-digit", second: "2-digit" });
+      const dash = "—";
+
+      function esc(value) {
+        return String(value == null ? "" : value).replace(/[&<>"']/g, (ch) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[ch]));
+      }
+      function num(value) { const n = Number(value); return Number.isFinite(n) ? numberFormat.format(n) : "0"; }
+      function time(value) { const date = new Date(Number(value)); return Number.isFinite(date.getTime()) ? timeFormat.format(date) : dash; }
+      function pct(value) { return value == null ? dash : (Number(value) * 100).toFixed(1) + "%"; }
+      function status(text, error) { const el = $("#status"); el.textContent = text; el.classList.toggle("is-error", Boolean(error)); }
+      function emptyRow(columns, text) { return `<tr><td colspan="${columns}" class="empty">${esc(text)}</td></tr>`; }
+      function levelPill(level) { return `<span class="pill pill--${esc(level)}">${esc(level)}</span>`; }
+      function msg(value) { return `<div class="wrap-msg">${esc(value || "—")}</div>`; }
+      async function api(path) {
+        const response = await fetch(API + path, { headers: { Authorization: "Bearer " + token }, cache: "no-store" });
+        if (response.status === 401) throw Object.assign(new Error("unauthorized"), { status: 401 });
+        if (!response.ok) throw new Error("HTTP " + response.status);
+        return response.json();
+      }
+      function renderSummary(summary) {
+        const t = summary.totals;
+        const l = summary.logs;
+        $("#cRequests").textContent = num(t.requests);
+        $("#hRequests").textContent = "有 usage 的请求 " + num(t.usage_requests);
+        $("#cTokens").textContent = num(t.total_tokens);
+        $("#hTokens").textContent = "cache hit " + num(t.cache_hit_tokens) + " · miss " + num(t.cache_miss_tokens);
+        $("#cCache").textContent = pct(t.cache_hit_rate);
+        $("#hCache").textContent = "推理 tokens " + num(t.reasoning_tokens);
+        $("#cFailed").textContent = num(t.failed_requests);
+        $("#cLogs").textContent = num(l.total);
+        $("#hLogs").textContent = "error " + num(l.errors) + " · warn " + num(l.warnings);
+        $("#cDevices").textContent = num(summary.devices);
+        $("#hDevices").textContent = "最近 " + summary.days + " 天";
+        $("#cPrompt").textContent = num(t.prompt_tokens);
+        $("#hPrompt").textContent = "DeepSeek prompt tokens";
+        $("#cCompletion").textContent = num(t.completion_tokens);
+        $("#hCompletion").textContent = "含思考与正文";
+        $("#rangeHint").textContent = summary.days + " 天";
+        $("#modelTable").innerHTML = `<thead><tr><th>模型</th><th class="num">请求</th><th class="num">输入</th><th class="num">输出</th><th class="num">命中缓存</th><th class="num">总计</th></tr></thead><tbody>` +
+          (summary.by_model.length ? summary.by_model.map((row) => `<tr><td>${esc(row.model)}</td><td class="num">${num(row.requests)}</td><td class="num">${num(row.prompt_tokens)}</td><td class="num">${num(row.completion_tokens)}</td><td class="num">${num(row.cache_hit_tokens)}</td><td class="num">${num(row.total_tokens)}</td></tr>`).join("") : emptyRow(6, "暂无用量")) + `</tbody>`;
+        $("#dayTable").innerHTML = `<thead><tr><th>日期</th><th class="num">请求</th><th class="num">缓存命中</th><th class="num">总计</th></tr></thead><tbody>` +
+          (summary.by_day.length ? summary.by_day.map((row) => `<tr><td>${esc(row.day)}</td><td class="num">${num(row.requests)}</td><td class="num">${num(row.cache_hit_tokens)}</td><td class="num">${num(row.total_tokens)}</td></tr>`).join("") : emptyRow(4, "暂无数据")) + `</tbody>`;
+      }
+      function renderLogs(payload) {
+        const items = payload.items || [];
+        $("#logTable").innerHTML = `<thead><tr><th>时间</th><th>等级</th><th>事件</th><th>设备 / 版本</th><th>消息</th><th>详情</th></tr></thead><tbody>` +
+          (items.length ? items.map((row) => {
+            const details = row.details && Object.keys(row.details).length ? `<details><summary>展开</summary><pre>${esc(JSON.stringify(row.details, null, 2))}</pre></details>` : dash;
+            return `<tr><td class="mono" style="white-space:nowrap">${esc(time(row.ts))}</td><td>${levelPill(row.level)}</td><td>${esc(row.event)}</td><td class="mono">${esc((row.device_id || "").slice(-12))}<br>${esc(row.platform || "")} ${esc(row.app_version || "")} / w${esc(row.web_version || "")}</td><td>${msg(row.message)}</td><td>${details}</td></tr>`;
+          }).join("") : emptyRow(6, "暂无日志")) + `</tbody>`;
+      }
+      function renderUsage(payload) {
+        const items = payload.items || [];
+        $("#usageTable").innerHTML = `<thead><tr><th>时间</th><th>模型</th><th>模式</th><th>状态</th><th class="num">输入</th><th class="num">输出</th><th class="num">缓存命中</th><th class="num">推理</th><th class="num">总计</th><th class="num">耗时</th></tr></thead><tbody>` +
+          (items.length ? items.map((row) => `<tr><td class="mono" style="white-space:nowrap">${esc(time(row.ts))}</td><td>${esc(row.model || dash)}</td><td>${esc((row.mode || "") + (row.effort ? " · " + row.effort : ""))}</td><td><span class="pill ${row.status === "done" ? "pill--info" : "pill--warn"}">${esc(row.status || dash)}</span></td><td class="num">${num(row.prompt_tokens)}</td><td class="num">${num(row.completion_tokens)}</td><td class="num">${row.has_usage ? num(row.cache_hit_tokens) : dash}</td><td class="num">${row.has_usage ? num(row.reasoning_tokens) : dash}</td><td class="num">${num(row.total_tokens)}</td><td class="num">${num(row.duration_ms)} ms</td></tr>`).join("") : emptyRow(10, "暂无用量明细")) + `</tbody>`;
+      }
+      async function load() {
+        if (!token) { status("请输入管理口令"); return; }
+        const button = $("#refresh");
+        button.disabled = true;
+        status("正在读取…");
+        const days = $("#days").value;
+        const level = $("#logLevel").value;
+        try {
+          const [summary, logs, usage] = await Promise.all([
+            api(`/summary?days=${encodeURIComponent(days)}`),
+            api(`/logs?days=${encodeURIComponent(days)}&level=${encodeURIComponent(level)}&limit=100`),
+            api(`/usage?days=${encodeURIComponent(days)}&limit=100`)
+          ]);
+          $("#loginCard").hidden = true;
+          $("#dashboard").hidden = false;
+          renderSummary(summary);
+          renderLogs(logs);
+          renderUsage(usage);
+          try { sessionStorage.setItem("xiwo_admin_token", token); } catch (error) { /* ignore */ }
+          status("已更新 · " + new Date(summary.generated_at).toLocaleTimeString("zh-CN", { hour12: false }));
+        } catch (error) {
+          if (error && error.status === 401) {
+            $("#dashboard").hidden = true;
+            $("#loginCard").hidden = false;
+            status("口令不正确，请重新输入", true);
+          } else {
+            status("读取失败，请检查服务是否在线", true);
+          }
+        } finally {
+          button.disabled = false;
+        }
+      }
+      function setToken(value) { token = String(value || "").trim(); tokenInputs.forEach((input) => { input.value = token; }); }
+      tokenInputs.forEach((input, index) => {
+        if (index === 0) input.value = token;
+        input.addEventListener("keydown", (event) => {
+          if (event.key === "Enter") { event.preventDefault(); setToken(input.value); void load(); }
+        });
+      });
+      $("#login").addEventListener("click", () => { setToken($("#token").value); void load(); });
+      $("#loginForm").addEventListener("submit", (event) => { event.preventDefault(); setToken($("#tokenInline").value); void load(); });
+      $("#refresh").addEventListener("click", () => void load());
+      $("#days").addEventListener("change", () => void load());
+      $("#logLevel").addEventListener("change", () => void load());
+      if (token) { setToken(token); void load(); }
+    })();
+  </script>
+</body>
+</html>

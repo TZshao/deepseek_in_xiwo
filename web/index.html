@@ -6,12 +6,13 @@
   <meta name="theme-color" content="#ffffff">
   <meta name="robots" content="noindex,nofollow">
   <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Crect width='24' height='24' rx='6' fill='%230f1115'/%3E%3Cpath d='M12 3c.7 4.3 2.7 6.3 7 7-4.3.7-6.3 2.7-7 7-.7-4.3-2.7-6.3-7-7 4.3-.7 6.3-2.7 7-7Z' fill='%23fff'/%3E%3C/svg%3E">
-  <title>DeepSeek 学习版</title>
+  <title>DeepSeek Learn</title>
   <link rel="stylesheet" href="vendor/katex/katex.min.css">
   <link rel="stylesheet" href="styles.css">
   <script src="vendor/katex/katex.min.js" defer></script>
   <script src="vendor/katex/contrib/auto-render.min.js" defer></script>
   <script src="prompts.js" defer></script>
+  <script src="telemetry.js" defer></script>
   <script src="app.js" defer></script>
 </head>
 <body>
@@ -45,7 +46,7 @@
     <symbol id="i-file" viewBox="0 0 24 24"><path d="M6.5 3.5h7l4 4v13h-11v-17Z"/><path d="M13.5 3.5v4.2h4"/></symbol>
   </svg>
 
-  <div class="app-loading" id="appLoading"><span>小希</span></div>
+  <div class="app-loading" id="appLoading"><span>DeepSeek Learn</span></div>
   <div class="app" id="appFrame" hidden>
     <button type="button" class="sidebar-backdrop" id="sidebarBackdrop" aria-label="关闭会话列表" tabindex="-1"></button>
 
@@ -53,7 +54,7 @@
       <header class="brand">
         <span class="brand__mark" aria-hidden="true"><svg viewBox="0 0 24 24"><use href="#i-spark"></use></svg></span>
         <span class="brand__name">DeepSeek</span>
-        <span class="brand__tag">学习版</span>
+        <span class="brand__tag">Learn</span>
       </header>
 
       <div class="mode-switch" id="modeSwitch" data-mode="tutor" role="tablist" aria-label="模式切换">
@@ -72,7 +73,7 @@
         <button type="button" class="settings-row" id="openSettings">
           <svg class="icon" aria-hidden="true"><use href="#i-settings"></use></svg>
           <span>设置</span>
-          <span class="settings-row__version">v0.1.0</span>
+          <span class="settings-row__version" id="settingsVersion">v0.2.1</span>
         </button>
       </footer>
     </aside>
@@ -167,24 +168,38 @@
 
         <div class="settings-scroll" id="settingsScroll">
           <div class="settings-wrap">
+            <section class="settings-section" aria-labelledby="userPreferencesTitle">
+              <h2 id="userPreferencesTitle">我的偏好</h2>
+              <div class="preference-card">
+                <label class="field preference-field" for="userPreferences">
+                  <span class="field__label">回答偏好</span>
+                  <textarea id="userPreferences" rows="4" maxlength="600" placeholder="比如：回答简短一点，多举生活中的例子。"></textarea>
+                </label>
+                <p class="section-note">可自定义全局回复风格与常用习惯</p>
+                <div class="preference-actions">
+                  <button type="button" class="button button--dark" id="savePreferences">保存偏好</button>
+                </div>
+              </div>
+            </section>
+
             <section class="settings-section">
               <h2>家长设置</h2>
               <div class="parent-block" id="parentCard">
                 <button type="button" class="row row--button parent-gate" id="parentGate" aria-expanded="false" aria-controls="unlockForm">
                   <span class="row__copy">
-                    <span class="row__title">模型、API key 与提示词</span>
+                    <span class="row__title">模型、API key、密码与提示词</span>
                   </span>
-                  <span class="row__aside" id="parentGateState">已锁定</span>
+                  <span class="row__aside" id="parentGateState">未设置密码</span>
                   <svg class="icon parent-gate__icon" id="parentGateIcon" aria-hidden="true"><use href="#i-lock"></use></svg>
                 </button>
 
                 <form class="unlock-form" id="unlockForm" hidden novalidate>
-                  <label for="parentPin">输入任意数字或英文</label>
+                  <label for="parentPin">输入家长密码</label>
                   <div class="unlock-form__row">
-                    <input type="password" id="parentPin" autocomplete="off" placeholder="1234 或 abc" maxlength="64" aria-describedby="pinError">
+                    <input type="password" id="parentPin" autocomplete="current-password" placeholder="请输入家长密码" maxlength="64" aria-describedby="pinError">
                     <button type="submit" class="button button--dark">进入</button>
                   </div>
-                  <p class="field-error" id="pinError" role="alert" hidden>请输入至少一位数字或英文字母。</p>
+                  <p class="field-error" id="pinError" role="alert" hidden>家长密码不正确。</p>
                 </form>
 
                 <div class="parent-panel" id="parentPanel" hidden>
@@ -234,6 +249,11 @@
                       <input type="password" id="chatKey" placeholder="sk-…" autocomplete="off" spellcheck="false" data-secret>
                     </label>
                     <label class="field">
+                      <span class="field__label">家长密码 <small id="parentPasswordState">尚未设置</small></span>
+                      <input type="password" id="parentPassword" placeholder="首次设置至少 4 位字母或数字" autocomplete="new-password" spellcheck="false" maxlength="64">
+                      <span class="field-error" id="parentPasswordError" role="alert" hidden>家长密码需为 4–64 位数字或英文字母。</span>
+                    </label>
+                    <label class="field">
                       <span class="field__label">辅导模式提示词</span>
                       <textarea id="tutorPrompt" rows="10"></textarea>
                     </label>
@@ -242,7 +262,7 @@
                       <textarea id="chatPrompt" rows="10"></textarea>
                     </label>
                     <details class="system-prompt">
-                      <summary>系统提示词</summary>
+                      <summary>系统提示词（固定，不含我的偏好）</summary>
                       <pre id="systemPromptPreview">正在加载…</pre>
                     </details>
                   </div>
@@ -286,8 +306,9 @@
         <div class="about-scroll">
           <div class="about-wrap">
             <div class="about-mark" aria-hidden="true"><svg viewBox="0 0 24 24"><use href="#i-spark"></use></svg></div>
-            <h2>小希</h2>
-            <p class="about-version">0.1.0</p>
+            <h2>DeepSeek Learn</h2>
+            <p class="about-version" id="aboutVersion">v0.2.1</p>
+            <p class="about-build" id="aboutBuild" hidden></p>
 
             <div class="about-info">
               <div class="about-field">

@@ -1791,6 +1791,37 @@ button:disabled {
 
 /* 家长设置 */
 
+.preference-card {
+  padding: 14px 16px 16px;
+  border: 1px solid var(--line-soft);
+  border-radius: 14px;
+  background: var(--field);
+}
+
+.preference-field textarea {
+  min-height: 92px;
+  resize: vertical;
+  background: var(--bg);
+}
+
+.preference-card .section-note {
+  margin-top: 9px;
+}
+
+.preference-actions {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin-top: 12px;
+}
+
+.about-build {
+  margin: 4px 0 0;
+  color: var(--text-3);
+  font-size: 12px;
+  line-height: 18px;
+}
+
 .parent-block {
   border-top: 1px solid var(--line-soft);
 }

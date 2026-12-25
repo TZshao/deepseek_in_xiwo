@@ -3,9 +3,17 @@
 
   const API_BASE = String(window.XIWO_API_BASE || "https://api.deepseek.com").replace(/\/+$/, "");
   const STORAGE_KEY = "xiwo-state-v1";
-  const CLIENT_PLATFORM = window.XIWO_PLATFORM === "App" ? "App" : "Web";
+  const CLIENT_PLATFORM = (
+    window.XIWO_PLATFORM === "App" ||
+    (window.XiwoNative && typeof window.XiwoNative.getRuntimeInfo === "function")
+  ) ? "App" : "Web";
+  const APP_VERSION = "0.2.1";
+  const USER_PREF_NAME = "xiwo_preferences";
+  const USER_PREF_MAX_LENGTH = 600;
+  const PARENT_PASSWORD_PATTERN = /^[A-Za-z0-9]{4,64}$/;
   const CONTEXT_CHAR_BUDGET = 800000;
   const PROMPTS = window.XIWO_PROMPTS;
+  const DEFAULT_USER_PREFERENCES = String(PROMPTS.defaultUserPreferences || "").trim().slice(0, USER_PREF_MAX_LENGTH);
   const DEFAULT_TUTOR_PROMPT = PROMPTS.defaultTutorPrompt;
   const LEGACY_TUTOR_PROMPTS = Array.isArray(PROMPTS.legacyTutorPrompts) ? PROMPTS.legacyTutorPrompts : [];
   const DEFAULT_CHAT_PROMPT = PROMPTS.defaultChatPrompt;
@@ -79,6 +87,9 @@
     parentPin: $("#parentPin"),
     pinError: $("#pinError"),
     parentPanel: $("#parentPanel"),
+    parentPassword: $("#parentPassword"),
+    parentPasswordState: $("#parentPasswordState"),
+    parentPasswordError: $("#parentPasswordError"),
     lockAgain: $("#lockAgain"),
     modelPicker: $("#modelPicker"),
     modelMenu: $("#modelMenu"),
@@ -96,6 +107,11 @@
     aboutBack: $("#aboutBack"),
     aboutBackBottom: $("#aboutBackBottom"),
     aboutScroll: $(".about-scroll", $("#aboutView")),
+    aboutVersion: $("#aboutVersion"),
+    aboutBuild: $("#aboutBuild"),
+    settingsVersion: $("#settingsVersion"),
+    userPreferences: $("#userPreferences"),
+    savePreferences: $("#savePreferences"),
     developerButton: $("#developerButton"),
     easterCount: $("#easterCount"),
     easterCountNum: $("#easterCountNum"),
@@ -213,6 +229,38 @@
     return String(PROMPTS.baseSystemRole).replace(/\{\{model\}\}/g, String(model));
   }
 
+  function normalizeUserPreferences(value) {
+    return String(value == null ? "" : value).trim().slice(0, USER_PREF_MAX_LENGTH);
+  }
+
+  function normalizeParentPassword(value) {
+    const password = String(value == null ? "" : value).trim();
+    return PARENT_PASSWORD_PATTERN.test(password) ? password : "";
+  }
+
+  function buildUserPreferenceMessage(value) {
+    const preference = normalizeUserPreferences(value);
+    if (!preference) return null;
+    const copy = PROMPTS.userPreferences;
+    return {
+      role: "user",
+      name: USER_PREF_NAME,
+      content: `${copy.heading}\n${copy.intro}\n\n${preference}`
+    };
+  }
+
+  function buildUserPreferenceResetMessage() {
+    return {
+      role: "user",
+      name: USER_PREF_NAME,
+      content: PROMPTS.userPreferences.cleared
+    };
+  }
+
+  function isUserPreferenceMessage(message) {
+    return Boolean(message && message.role === "user" && message.name === USER_PREF_NAME);
+  }
+
   /* ---------- Persistence ---------- */
 
   function freshState() {
@@ -227,6 +275,9 @@
         tutorPrompt: DEFAULT_TUTOR_PROMPT,
         chatPrompt: DEFAULT_CHAT_PROMPT
       },
+      userPreferences: DEFAULT_USER_PREFERENCES,
+      userPreferencesExplicit: false,
+      parentPassword: "",
       conversations: [],
       memories: [],
       activeMode: "tutor",
@@ -296,6 +347,9 @@
       if (status === "done" && plots.length) result.plots = plots;
     } else if (typeof message.turnContext === "string" && message.turnContext.trim()) {
       result.turnContext = message.turnContext;
+    }
+    if (role === "user" && typeof message.userPreferences === "string" && message.userPreferences.trim()) {
+      result.userPreferences = normalizeUserPreferences(message.userPreferences);
     }
     return result;
   }
@@ -394,9 +448,18 @@
       }
     }
 
+    const storedUserPreferences = typeof raw.userPreferences === "string"
+      ? normalizeUserPreferences(raw.userPreferences)
+      : "";
+    const hasLegacyCustomUserPreferences = typeof raw.userPreferences === "string" && storedUserPreferences.length > 0;
+    const userPreferencesExplicit = raw.userPreferencesExplicit === true || hasLegacyCustomUserPreferences;
+
     return {
       version: 1,
       settings,
+      userPreferences: userPreferencesExplicit ? storedUserPreferences : DEFAULT_USER_PREFERENCES,
+      userPreferencesExplicit,
+      parentPassword: normalizeParentPassword(raw.parentPassword),
       conversations,
       memories: normalizeMemories(raw.memories),
       activeMode,
@@ -2305,7 +2368,8 @@
       baseSystemRole(info.name),
       copy.environment,
       copy.reminderNote,
-      copy.contextNote
+      copy.contextNote,
+      copy.userPreferenceAuthority
     ];
 
     if (conversation.mode === "tutor") {
@@ -2394,6 +2458,7 @@
     }
 
     const result = [];
+    let lastUserPreference = "";
     for (const message of messages) {
       if (message.role === "user") {
         const content = buildUserContent(message, includedImageMessages.has(message.id));
@@ -2408,6 +2473,14 @@
             }
           }
           if (context) result.push({ role: "system", content: context });
+          const preference = normalizeUserPreferences(message.userPreferences);
+          if (preference) {
+            result.push(buildUserPreferenceMessage(preference));
+            lastUserPreference = preference;
+          } else if (lastUserPreference) {
+            result.push(buildUserPreferenceResetMessage());
+            lastUserPreference = "";
+          }
           result.push({ role: "latest_reminder", content: latestReminderFor(message) });
           result.push({ role: "user", content });
         }
@@ -2432,16 +2505,16 @@
         break;
       }
       if (length <= CONTEXT_CHAR_BUDGET) break;
-      const firstUser = messages.findIndex((message, index) => index > 0 && message.role === "user");
+      const firstUser = messages.findIndex((message, index) => index > 0 && message.role === "user" && !isUserPreferenceMessage(message));
       if (firstUser < 0) break;
       let cutStart = firstUser;
-      while (cutStart > 1 && (messages[cutStart - 1].role === "system" || messages[cutStart - 1].role === "latest_reminder")) {
+      while (cutStart > 1 && (messages[cutStart - 1].role === "system" || messages[cutStart - 1].role === "latest_reminder" || isUserPreferenceMessage(messages[cutStart - 1]))) {
         cutStart -= 1;
       }
-      const nextUser = messages.findIndex((message, index) => index > firstUser && message.role === "user");
+      const nextUser = messages.findIndex((message, index) => index > firstUser && message.role === "user" && !isUserPreferenceMessage(message));
       if (nextUser < 0) break;
       let nextStart = nextUser;
-      while (nextStart > cutStart && (messages[nextStart - 1].role === "system" || messages[nextStart - 1].role === "latest_reminder")) {
+      while (nextStart > cutStart && (messages[nextStart - 1].role === "system" || messages[nextStart - 1].role === "latest_reminder" || isUserPreferenceMessage(messages[nextStart - 1]))) {
         nextStart -= 1;
       }
       if (nextStart <= cutStart) break;
@@ -2642,9 +2715,50 @@
     }
   }
 
+  function reportGenerationTelemetry(gen, conversation, assistant, mode) {
+    if (gen.telemetryReported || !window.XIWO_TELEMETRY) return;
+    gen.telemetryReported = true;
+    const status = assistant.status || "unknown";
+    const finishReason = assistant.finishReason || gen.finishReason || "";
+    const startedAt = gen.startedAt || Date.now();
+    const durationMs = Math.max(0, Date.now() - startedAt);
+    try {
+      window.XIWO_TELEMETRY.usage({
+        requestId: gen.requestId,
+        startedAt,
+        durationMs,
+        model: state.settings.modelId,
+        mode,
+        effort: conversation.effort || "high",
+        status,
+        finishReason,
+        usage: assistant.usage && typeof assistant.usage === "object" ? assistant.usage : null
+      });
+      window.XIWO_TELEMETRY.log(status === "done" ? "info" : (status === "stopped" ? "warn" : "error"), "api_request", {
+        requestId: gen.requestId,
+        model: state.settings.modelId,
+        mode,
+        effort: conversation.effort || "high",
+        status,
+        finishReason,
+        httpStatus: gen.httpStatus || 0,
+        errorName: gen.errorName || "",
+        errorCode: gen.errorCode || (gen.httpStatus ? `http_${gen.httpStatus}` : "")
+      });
+    } catch (error) {
+      /* telemetry must never affect the conversation */
+    }
+  }
+
   async function startStreaming(conversation, assistant, key, mode, tutorKind) {
     const gen = {
       id: ++genSeq,
+      requestId: uid("req"),
+      startedAt: Date.now(),
+      telemetryReported: false,
+      httpStatus: 0,
+      errorName: "",
+      errorCode: "",
       conversationId: conversation.id,
       messageId: assistant.id,
       controller: new AbortController()
@@ -2682,6 +2796,9 @@
       }
     } catch (error) {
       if (activeGen !== gen) return;
+      gen.httpStatus = error && Number.isFinite(error.status) ? error.status : 0;
+      gen.errorName = error && error.name ? String(error.name) : "";
+      gen.errorCode = error && error.code ? String(error.code).slice(0, 80) : "";
       assistant.text = visibleAssistantText(assistant.text);
       delete assistant.plots;
       if (error && (error.name === "AbortError" || gen.controller.signal.aborted)) {
@@ -2691,6 +2808,7 @@
         assistant.error = readableError(error);
       }
     } finally {
+      reportGenerationTelemetry(gen, conversation, assistant, mode);
       if (activeGen === gen) {
         activeGen = null;
         clearStreamUiTimer();
@@ -2766,6 +2884,7 @@
       createdAt: now
     };
     if (turnContext) userMessage.turnContext = turnContext;
+    if (state.userPreferences) userMessage.userPreferences = state.userPreferences;
     conversation.messages.push(userMessage);
     if (mode === "chat" && conversation.needsTitle) {
       conversation.title = text ? shorten(text, 14) : "图片 / 文件";
@@ -2957,19 +3076,73 @@
     ui.tutorPrompt.value = state.settings.tutorPrompt || "";
     ui.chatPrompt.value = state.settings.chatPrompt || "";
     ui.webSearchToggle.checked = Boolean(state.settings.webSearch);
+    ui.parentPassword.value = "";
+    ui.parentPasswordError.hidden = true;
+    ui.parentPasswordState.textContent = state.parentPassword ? "已设置，留空则不修改" : "尚未设置";
+    ui.parentPassword.placeholder = state.parentPassword ? "留空则不修改" : "首次设置至少 4 位字母或数字";
     renderModelOptions();
+  }
+
+  function loadUserPreferencesForm() {
+    if (ui.userPreferences) ui.userPreferences.value = state.userPreferences || "";
+  }
+
+  function saveUserPreferences() {
+    const value = normalizeUserPreferences(ui.userPreferences ? ui.userPreferences.value : "");
+    state.userPreferences = value;
+    state.userPreferencesExplicit = true;
+    if (ui.userPreferences) ui.userPreferences.value = value;
+    scheduleSave(true);
+    showToast(value ? "偏好已保存，将用于之后发送的消息" : "偏好已清空");
+    announce(value ? "偏好已保存" : "偏好已清空");
+    if (window.XIWO_TELEMETRY) {
+      window.XIWO_TELEMETRY.log("info", "preferences_saved", { empty: !value, length: value.length });
+    }
+  }
+
+  function renderAppInfo() {
+    const runtime = window.XIWO_TELEMETRY
+      ? window.XIWO_TELEMETRY.getRuntime()
+      : { platform: "web", appVersion: `web-${APP_VERSION}`, appVersionCode: 0, webVersion: APP_VERSION, webKind: "web" };
+    const isAndroid = runtime.platform === "android";
+    if (ui.settingsVersion) ui.settingsVersion.textContent = `v${isAndroid ? runtime.appVersion : APP_VERSION}`;
+    if (ui.aboutVersion) ui.aboutVersion.textContent = isAndroid ? `应用 ${runtime.appVersion}` : `v${APP_VERSION}`;
+    if (ui.aboutBuild) {
+      if (isAndroid) {
+        const source = runtime.webKind === "bundled" ? "内置" : (runtime.webKind === "bundle" ? "云端更新" : runtime.webKind || "");
+        ui.aboutBuild.textContent = `构建 ${runtime.appVersionCode} · Web 资源 v${runtime.webVersion}${source ? `（${source}）` : ""}`;
+        ui.aboutBuild.hidden = false;
+      } else {
+        ui.aboutBuild.hidden = true;
+      }
+    }
   }
 
   function syncParentUI() {
     ui.parentPanel.hidden = !parentUnlocked;
     ui.parentGate.setAttribute("aria-expanded", String(parentUnlocked));
-    ui.parentGateState.textContent = parentUnlocked ? "已解锁" : "已锁定";
+    ui.parentGateState.textContent = parentUnlocked ? "已解锁" : (state.parentPassword ? "已锁定" : "未设置密码");
     const use = ui.parentGateIcon.querySelector("use");
     if (use) use.setAttribute("href", parentUnlocked ? "#i-unlock" : "#i-lock");
     if (!parentUnlocked) ui.unlockForm.hidden = true;
   }
 
+  function showParentPasswordError(message) {
+    ui.parentPasswordError.textContent = message;
+    ui.parentPasswordError.hidden = false;
+    ui.parentPassword.focus();
+  }
+
   function saveParentChanges() {
+    const newPassword = ui.parentPassword.value.trim();
+    if (!state.parentPassword && !newPassword) {
+      showParentPasswordError("首次保存设置前，请先设置家长密码。");
+      return;
+    }
+    if (newPassword && !PARENT_PASSWORD_PATTERN.test(newPassword)) {
+      showParentPasswordError("家长密码需为 4–64 位数字或英文字母。");
+      return;
+    }
     if (!draftModel) draftModel = state.settings.modelId;
     const info = modelInfo(draftModel);
     state.settings.modelId = draftModel;
@@ -2978,9 +3151,24 @@
     state.settings.chatKey = ui.chatKey.value.trim();
     state.settings.tutorPrompt = ui.tutorPrompt.value.trim();
     state.settings.chatPrompt = ui.chatPrompt.value.trim();
+    if (newPassword) state.parentPassword = newPassword;
+    ui.parentPassword.value = "";
+    ui.parentPasswordError.hidden = true;
+    ui.parentPasswordState.textContent = "已设置，留空则不修改";
+    ui.parentPassword.placeholder = "留空则不修改";
     renderModelOptions();
     ui.modelValue.textContent = info.name;
     scheduleSave(true);
+    if (window.XIWO_TELEMETRY) {
+      window.XIWO_TELEMETRY.log("info", "parent_settings_saved", {
+        model: state.settings.modelId,
+        webSearch: state.settings.webSearch,
+        tutorPromptLength: state.settings.tutorPrompt.length,
+        chatPromptLength: state.settings.chatPrompt.length,
+        parentPasswordConfigured: Boolean(state.parentPassword),
+        parentPasswordChanged: Boolean(newPassword)
+      });
+    }
     showToast("已保存");
     announce("设置已保存");
     closeModelMenu();
@@ -2995,6 +3183,8 @@
     ui.pinError.hidden = true;
     ui.tutorKey.value = "";
     ui.chatKey.value = "";
+    ui.parentPassword.value = "";
+    ui.parentPasswordError.hidden = true;
     syncParentUI();
     showToast("已重新锁定");
     announce("家长设置已锁定");
@@ -3010,6 +3200,8 @@
     ui.pinError.hidden = true;
     ui.tutorKey.value = "";
     ui.chatKey.value = "";
+    ui.parentPassword.value = "";
+    ui.parentPasswordError.hidden = true;
     syncParentUI();
   }
 
@@ -3022,6 +3214,8 @@
     closeModelMenu();
     closeSidebar();
     ui.settingsScroll.scrollTop = 0;
+    loadUserPreferencesForm();
+    renderAppInfo();
     syncParentUI();
   }
 
@@ -3338,6 +3532,18 @@
 
   ui.parentGate.addEventListener("click", () => {
     if (parentUnlocked) return;
+    if (!state.parentPassword) {
+      parentUnlocked = true;
+      ui.unlockForm.hidden = true;
+      ui.parentPin.value = "";
+      ui.pinError.hidden = true;
+      loadParentForm();
+      syncParentUI();
+      showToast("请先设置家长密码");
+      announce("请先设置家长密码");
+      ui.parentPassword.focus();
+      return;
+    }
     ui.unlockForm.hidden = false;
     ui.parentGate.setAttribute("aria-expanded", "true");
     ui.pinError.hidden = true;
@@ -3348,11 +3554,35 @@
     ui.pinError.hidden = true;
   });
 
+  ui.parentPassword.addEventListener("input", () => {
+    ui.parentPasswordError.hidden = true;
+  });
+
   ui.unlockForm.addEventListener("submit", (event) => {
     event.preventDefault();
     const pin = ui.parentPin.value.trim();
-    if (!/^[A-Za-z0-9]+$/.test(pin)) {
+    if (!state.parentPassword) {
+      parentUnlocked = true;
+      ui.unlockForm.hidden = true;
+      ui.parentPin.value = "";
+      ui.pinError.hidden = true;
+      loadParentForm();
+      syncParentUI();
+      showToast("请先设置家长密码");
+      announce("请先设置家长密码");
+      ui.parentPassword.focus();
+      return;
+    }
+    if (!pin) {
+      ui.pinError.textContent = "请输入家长密码。";
       ui.pinError.hidden = false;
+      ui.parentPin.focus();
+      return;
+    }
+    if (pin !== state.parentPassword) {
+      ui.pinError.textContent = "家长密码不正确。";
+      ui.pinError.hidden = false;
+      ui.parentPin.value = "";
       ui.parentPin.focus();
       return;
     }
@@ -3400,6 +3630,7 @@
   });
 
   ui.saveParent.addEventListener("click", saveParentChanges);
+  ui.savePreferences.addEventListener("click", saveUserPreferences);
 
   ui.webSearchToggle.addEventListener("change", () => {
     // The value is persisted together with the rest of the parent settings.
@@ -3517,6 +3748,27 @@
     if (document.visibilityState === "hidden" && state) void persistNow();
   });
 
+  window.XiwoHandleBack = () => {
+    if (!state) return false;
+    if (ui.memoryDialog.open) {
+      closeMemoryDialog();
+      return true;
+    }
+    if (ui.app.classList.contains("sidebar-open")) {
+      closeSidebar();
+      return true;
+    }
+    if (currentView === "about") {
+      returnToSettings();
+      return true;
+    }
+    if (currentView === "settings") {
+      returnToConversation();
+      return true;
+    }
+    return false;
+  };
+
   /* ---------- Boot ---------- */
 
   async function init() {
@@ -3536,6 +3788,8 @@
     renderAttachmentStrip();
     resetComposerInput();
     loadParentForm();
+    loadUserPreferencesForm();
+    renderAppInfo();
 
     const firstRun = !state.settings.tutorKey.trim() && !state.settings.chatKey.trim();
     if (firstRun) {
@@ -3561,6 +3815,9 @@
     }
 
     scheduleSave(false);
+    if (window.XIWO_TELEMETRY) {
+      window.XIWO_TELEMETRY.ready({ firstRun, mode: state.activeMode });
+    }
   }
 
   void init();

@@ -1,0 +1,14 @@
+# Local secrets and private signing material
+cloud/keys/*-private.pem
+android/keystore/keystore.properties
+android/keystore/*.p12
+android/keystore/*.jks
+
+# Runtime data and generated deliverables
+cloud/data/
+release/
+__pycache__/
+*.pyc
+*.log
+.DS_Store
+Thumbs.db
