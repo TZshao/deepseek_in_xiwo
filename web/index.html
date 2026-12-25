@@ -1,0 +1,332 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="theme-color" content="#ffffff">
+  <meta name="robots" content="noindex,nofollow">
+  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Crect width='24' height='24' rx='6' fill='%230f1115'/%3E%3Cpath d='M12 3c.7 4.3 2.7 6.3 7 7-4.3.7-6.3 2.7-7 7-.7-4.3-2.7-6.3-7-7 4.3-.7 6.3-2.7 7-7Z' fill='%23fff'/%3E%3C/svg%3E">
+  <title>DeepSeek 学习版</title>
+  <link rel="stylesheet" href="vendor/katex/katex.min.css">
+  <link rel="stylesheet" href="styles.css">
+  <script src="vendor/katex/katex.min.js" defer></script>
+  <script src="vendor/katex/contrib/auto-render.min.js" defer></script>
+  <script src="prompts.js" defer></script>
+  <script src="app.js" defer></script>
+</head>
+<body>
+  <svg class="svg-sprite" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">
+    <symbol id="i-spark" viewBox="0 0 24 24">
+      <path d="M12 2.8c.8 4.1 2.9 6.4 7.2 7.2-4.3.8-6.4 3.1-7.2 7.2-.8-4.1-2.9-6.4-7.2-7.2 4.3-.8 6.4-3.1 7.2-7.2Z" fill="currentColor" stroke="none"/>
+      <circle cx="18.2" cy="18.2" r="1.5" fill="currentColor" stroke="none" opacity=".65"/>
+    </symbol>
+    <symbol id="i-plus" viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></symbol>
+    <symbol id="i-settings" viewBox="0 0 24 24">
+      <circle cx="12" cy="12" r="3.2"/>
+      <path d="M19.4 13.5a7.8 7.8 0 0 0 0-3l1.8-1.3-1.8-3.1-2.1.9a8 8 0 0 0-2.6-1.5L14.4 3h-3.6l-.4 2.5A8 8 0 0 0 7.8 7L5.7 6.1 3.9 9.2l1.8 1.3a7.8 7.8 0 0 0 0 3l-1.8 1.3 1.8 3.1 2.1-.9a8 8 0 0 0 2.6 1.5l.4 2.5h3.6l.4-2.5a8 8 0 0 0 2.6-1.5l2.1.9 1.8-3.1-1.9-1.3Z"/>
+    </symbol>
+    <symbol id="i-arrow-left" viewBox="0 0 24 24"><path d="m14.5 5-7 7 7 7M7.8 12h11.7"/></symbol>
+    <symbol id="i-chevron-down" viewBox="0 0 24 24"><path d="m6 9 6 6 6-6"/></symbol>
+    <symbol id="i-chevron-right" viewBox="0 0 24 24"><path d="m9 6 6 6-6 6"/></symbol>
+    <symbol id="i-trash" viewBox="0 0 24 24"><path d="M4.5 7.2h15M9.2 7.2V4.7h5.6v2.5M6.7 7.2l.9 12.1h8.8l.9-12.1M10 10.8v5.1M14 10.8v5.1"/></symbol>
+    <symbol id="i-lock" viewBox="0 0 24 24"><rect x="5" y="10.2" width="14" height="10.3" rx="2.4"/><path d="M8.2 10.2V7.8a3.8 3.8 0 0 1 7.6 0v2.4M12 14.4v2.3"/></symbol>
+    <symbol id="i-unlock" viewBox="0 0 24 24"><rect x="5" y="10.2" width="14" height="10.3" rx="2.4"/><path d="M8.2 10.2V7.8a3.8 3.8 0 0 1 7.2-1.7M12 14.4v2.3"/></symbol>
+    <symbol id="i-refresh" viewBox="0 0 24 24"><path d="M19.4 8.5A8.5 8.5 0 1 0 20.5 13M19.4 4.5v4h-4"/></symbol>
+    <symbol id="i-send" viewBox="0 0 24 24"><path d="M12 19V5M6 11l6-6 6 6"/></symbol>
+    <symbol id="i-stop" viewBox="0 0 24 24"><rect x="7" y="7" width="10" height="10" rx="2" fill="currentColor" stroke="none"/></symbol>
+    <symbol id="i-menu" viewBox="0 0 24 24"><path d="M4.5 7.5h15M4.5 12h15M4.5 16.5h10"/></symbol>
+    <symbol id="i-close" viewBox="0 0 24 24"><path d="m6 6 12 12M18 6 6 18"/></symbol>
+    <symbol id="i-check" viewBox="0 0 24 24"><path d="m5 12.5 4.5 4.5L19 7.5"/></symbol>
+    <symbol id="i-key" viewBox="0 0 24 24"><circle cx="8" cy="15.8" r="3.7"/><path d="m10.7 13.1 8.2-8.2M15.8 8l2.6 2.6M13.2 10.6l2.2 2.2"/></symbol>
+    <symbol id="i-arrow-up-right" viewBox="0 0 24 24"><path d="M7 17 17 7M8.5 7H17v8.5"/></symbol>
+    <symbol id="i-shield" viewBox="0 0 24 24"><path d="M12 3.2 19 6v5.4c0 4.4-2.6 7.6-7 9.3-4.4-1.7-7-4.9-7-9.3V6l7-2.8Z"/><path d="m8.8 11.8 2.2 2.2 4.3-4.5"/></symbol>
+    <symbol id="i-camera" viewBox="0 0 24 24"><path d="M4 8.5h3l1.4-2.2h7.2L17 8.5h3a1 1 0 0 1 1 1v9a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1v-9a1 1 0 0 1 1-1Z"/><circle cx="12" cy="13.5" r="3.4"/></symbol>
+    <symbol id="i-image" viewBox="0 0 24 24"><rect x="3.5" y="4.5" width="17" height="15" rx="2.5"/><circle cx="9" cy="9.5" r="1.5"/><path d="m4 17 5-4.5 4 3.2 3-2.2 4.2 3.5"/></symbol>
+    <symbol id="i-file" viewBox="0 0 24 24"><path d="M6.5 3.5h7l4 4v13h-11v-17Z"/><path d="M13.5 3.5v4.2h4"/></symbol>
+  </svg>
+
+  <div class="app-loading" id="appLoading"><span>小希</span></div>
+  <div class="app" id="appFrame" hidden>
+    <button type="button" class="sidebar-backdrop" id="sidebarBackdrop" aria-label="关闭会话列表" tabindex="-1"></button>
+
+    <aside class="sidebar" id="sidebar" aria-label="会话与导航">
+      <header class="brand">
+        <span class="brand__mark" aria-hidden="true"><svg viewBox="0 0 24 24"><use href="#i-spark"></use></svg></span>
+        <span class="brand__name">DeepSeek</span>
+        <span class="brand__tag">学习版</span>
+      </header>
+
+      <div class="mode-switch" id="modeSwitch" data-mode="tutor" role="tablist" aria-label="模式切换">
+        <span class="mode-switch__thumb" aria-hidden="true"></span>
+        <button type="button" class="mode-tab" id="tabChat" role="tab" aria-selected="false" data-mode="chat" tabindex="-1">聊天</button>
+        <button type="button" class="mode-tab" id="tabTutor" role="tab" aria-selected="true" data-mode="tutor" tabindex="0">辅导</button>
+      </div>
+
+      <button type="button" class="new-chat" id="newChat">
+        <svg class="icon" aria-hidden="true"><use href="#i-plus"></use></svg><span>新对话</span>
+      </button>
+
+      <div class="conversation-list" id="conversationList" role="tablist" aria-label="会话列表"></div>
+
+      <footer class="sidebar-footer">
+        <button type="button" class="settings-row" id="openSettings">
+          <svg class="icon" aria-hidden="true"><use href="#i-settings"></use></svg>
+          <span>设置</span>
+          <span class="settings-row__version">v0.1.0</span>
+        </button>
+      </footer>
+    </aside>
+
+    <main class="main" id="main">
+      <section class="view is-active" id="conversationView" aria-label="会话正文">
+        <header class="topbar">
+          <button type="button" class="icon-btn mobile-menu" id="conversationMenu" aria-label="打开会话列表">
+            <svg class="icon" aria-hidden="true"><use href="#i-menu"></use></svg>
+          </button>
+          <h1 id="conversationTitle">数-泰勒展开应用</h1>
+        </header>
+
+        <div class="messages" id="messages" aria-live="polite"></div>
+
+        <div class="composer-wrap">
+          <div class="quick-replies" id="quickReplies" aria-label="快速追问" hidden></div>
+          <form class="composer" id="composer" autocomplete="off">
+            <div class="attachments" id="attachmentStrip" hidden></div>
+            <label class="sr-only" for="composerInput">输入消息</label>
+            <textarea id="composerInput" rows="1" maxlength="4000" placeholder="把题目打在这里，或添加图片 / 文件" enterkeyhint="send"></textarea>
+
+            <div class="composer__bar">
+              <div class="composer__left">
+                <button type="button" class="composer-action" id="attachButton" aria-haspopup="menu" aria-expanded="false" aria-controls="attachMenu">
+                  <svg class="icon" aria-hidden="true"><use href="#i-plus"></use></svg><span>图片 / 文件</span>
+                </button>
+                <button type="button" class="composer-action" id="effortButton" aria-haspopup="menu" aria-expanded="false" aria-controls="effortMenu">
+                  <span>思考 · <span id="effortLabel">高</span></span>
+                  <svg class="icon" aria-hidden="true"><use href="#i-chevron-down"></use></svg>
+                </button>
+                <button type="button" class="composer-action" id="tutorStyleButton" aria-haspopup="menu" aria-expanded="false" aria-controls="tutorStyleMenu">
+                  <span>辅导 · <span id="tutorStyleLabel">引导</span></span>
+                  <svg class="icon" aria-hidden="true"><use href="#i-chevron-down"></use></svg>
+                </button>
+              </div>
+              <button type="submit" class="send-btn" id="sendButton" aria-label="发送消息" disabled>
+                <svg class="icon" aria-hidden="true"><use href="#i-send"></use></svg>
+              </button>
+            </div>
+
+            <div class="popover attach-menu" id="attachMenu" role="menu" aria-label="添加图片或文件" hidden>
+              <button type="button" class="menu-option" role="menuitem" data-attach="camera">
+                <svg class="icon" aria-hidden="true"><use href="#i-camera"></use></svg>
+                <span class="menu-option__copy"><strong>拍照</strong></span>
+              </button>
+              <button type="button" class="menu-option" role="menuitem" data-attach="file">
+                <svg class="icon" aria-hidden="true"><use href="#i-image"></use></svg>
+                <span class="menu-option__copy"><strong>选择图片或文件</strong></span>
+              </button>
+            </div>
+
+            <div class="popover control-menu" id="effortMenu" role="menu" aria-label="思考强度" hidden>
+              <button type="button" class="menu-option control-option" role="menuitemradio" aria-checked="false" data-effort="low">
+                <span class="menu-option__copy"><strong>低</strong></span>
+                <svg class="icon menu-option__check" aria-hidden="true"><use href="#i-check"></use></svg>
+              </button>
+              <button type="button" class="menu-option control-option is-selected" role="menuitemradio" aria-checked="true" data-effort="high">
+                <span class="menu-option__copy"><strong>高</strong><small>默认</small></span>
+                <svg class="icon menu-option__check" aria-hidden="true"><use href="#i-check"></use></svg>
+              </button>
+              <button type="button" class="menu-option control-option" role="menuitemradio" aria-checked="false" data-effort="max">
+                <span class="menu-option__copy"><strong>最高</strong></span>
+                <svg class="icon menu-option__check" aria-hidden="true"><use href="#i-check"></use></svg>
+              </button>
+            </div>
+
+            <div class="popover control-menu" id="tutorStyleMenu" role="menu" aria-label="辅导方式" hidden>
+              <button type="button" class="menu-option control-option is-selected" role="menuitemradio" aria-checked="true" data-tutor-style="guide">
+                <span class="menu-option__copy"><strong>引导</strong><small>默认</small></span>
+                <svg class="icon menu-option__check" aria-hidden="true"><use href="#i-check"></use></svg>
+              </button>
+              <button type="button" class="menu-option control-option" role="menuitemradio" aria-checked="false" data-tutor-style="answer">
+                <span class="menu-option__copy"><strong>答题</strong></span>
+                <svg class="icon menu-option__check" aria-hidden="true"><use href="#i-check"></use></svg>
+              </button>
+            </div>
+
+            <input type="file" id="cameraInput" accept="image/*" capture="environment" hidden>
+            <input type="file" id="fileInput" accept="image/*,.pdf,.doc,.docx,.ppt,.pptx,.txt,.md,.csv,.json,application/pdf,text/plain" multiple hidden>
+          </form>
+        </div>
+      </section>
+
+      <section class="view" id="settingsView" aria-label="设置">
+        <header class="topbar topbar--sub">
+          <button type="button" class="back-btn" id="settingsBack">
+            <svg class="icon" aria-hidden="true"><use href="#i-arrow-left"></use></svg><span>返回</span>
+          </button>
+          <h1>设置</h1>
+        </header>
+
+        <div class="settings-scroll" id="settingsScroll">
+          <div class="settings-wrap">
+            <section class="settings-section">
+              <h2>家长设置</h2>
+              <div class="parent-block" id="parentCard">
+                <button type="button" class="row row--button parent-gate" id="parentGate" aria-expanded="false" aria-controls="unlockForm">
+                  <span class="row__copy">
+                    <span class="row__title">模型、API key 与提示词</span>
+                  </span>
+                  <span class="row__aside" id="parentGateState">已锁定</span>
+                  <svg class="icon parent-gate__icon" id="parentGateIcon" aria-hidden="true"><use href="#i-lock"></use></svg>
+                </button>
+
+                <form class="unlock-form" id="unlockForm" hidden novalidate>
+                  <label for="parentPin">输入任意数字或英文</label>
+                  <div class="unlock-form__row">
+                    <input type="password" id="parentPin" autocomplete="off" placeholder="1234 或 abc" maxlength="64" aria-describedby="pinError">
+                    <button type="submit" class="button button--dark">进入</button>
+                  </div>
+                  <p class="field-error" id="pinError" role="alert" hidden>请输入至少一位数字或英文字母。</p>
+                </form>
+
+                <div class="parent-panel" id="parentPanel" hidden>
+                  <div class="parent-panel__top">
+                    <button type="button" class="text-button" id="lockAgain">重新锁定</button>
+                  </div>
+
+                  <div class="rows parent-rows">
+                    <div class="row">
+                      <span class="row__title">当前模型</span>
+                      <button type="button" class="inline-select" id="modelPicker" aria-expanded="false" aria-controls="modelMenu">
+                        <span id="modelValue">DeepSeek V4.1 Flash</span>
+                        <svg class="icon" aria-hidden="true"><use href="#i-chevron-down"></use></svg>
+                      </button>
+                    </div>
+
+                    <div class="model-menu" id="modelMenu" hidden>
+                      <button type="button" class="model-menu__option model-option is-selected" role="menuitemradio" aria-checked="true" data-model="deepseek-flash">
+                        <span><strong>DeepSeek V4.1 Flash</strong></span>
+                        <svg class="icon" aria-hidden="true"><use href="#i-check"></use></svg>
+                      </button>
+                      <button type="button" class="model-menu__option model-option" role="menuitemradio" aria-checked="false" data-model="deepseek-v4-pro">
+                        <span><strong>DeepSeek V4 Pro</strong><small class="model-price-warning">用量价格更贵</small></span>
+                        <svg class="icon" aria-hidden="true"><use href="#i-check"></use></svg>
+                      </button>
+                      <button type="button" class="refresh-models" id="refreshModels">
+                        <svg class="icon" aria-hidden="true"><use href="#i-refresh"></use></svg><span>刷新模型列表</span>
+                      </button>
+                    </div>
+
+                    <div class="row">
+                      <span class="row__title">联网查询</span>
+                      <label class="switch" aria-label="联网查询">
+                        <input type="checkbox" id="webSearchToggle" checked>
+                        <span class="switch__track"></span>
+                      </label>
+                    </div>
+                  </div>
+
+                  <div class="parent-fields">
+                    <label class="field">
+                      <span class="field__label">辅导模式 API key</span>
+                      <input type="password" id="tutorKey" placeholder="sk-…" autocomplete="off" spellcheck="false" data-secret>
+                    </label>
+                    <label class="field">
+                      <span class="field__label">聊天模式 API key</span>
+                      <input type="password" id="chatKey" placeholder="sk-…" autocomplete="off" spellcheck="false" data-secret>
+                    </label>
+                    <label class="field">
+                      <span class="field__label">辅导模式提示词</span>
+                      <textarea id="tutorPrompt" rows="10"></textarea>
+                    </label>
+                    <label class="field">
+                      <span class="field__label">聊天模式提示词</span>
+                      <textarea id="chatPrompt" rows="10"></textarea>
+                    </label>
+                    <details class="system-prompt">
+                      <summary>系统提示词</summary>
+                      <pre id="systemPromptPreview">正在加载…</pre>
+                    </details>
+                  </div>
+
+                  <div class="parent-actions">
+                    <button type="button" class="button button--dark" id="saveParent">保存</button>
+                  </div>
+                </div>
+              </div>
+            </section>
+
+            <section class="settings-section">
+              <div class="rows">
+                <button type="button" class="row row--button" id="openMemory">
+                  <span class="row__title">记忆</span>
+                  <span class="row__aside">管理 <svg class="icon" aria-hidden="true"><use href="#i-chevron-right"></use></svg></span>
+                </button>
+              </div>
+            </section>
+
+            <section class="settings-section settings-section--last">
+              <div class="rows">
+                <button type="button" class="row row--button" id="openAbout">
+                  <span class="row__title">软件信息</span>
+                  <span class="row__aside"><svg class="icon" aria-hidden="true"><use href="#i-chevron-right"></use></svg></span>
+                </button>
+              </div>
+            </section>
+          </div>
+        </div>
+      </section>
+
+      <section class="view" id="aboutView" aria-label="软件信息">
+        <header class="topbar topbar--sub">
+          <button type="button" class="back-btn" id="aboutBack">
+            <svg class="icon" aria-hidden="true"><use href="#i-arrow-left"></use></svg><span>返回</span>
+          </button>
+          <h1>软件信息</h1>
+        </header>
+
+        <div class="about-scroll">
+          <div class="about-wrap">
+            <div class="about-mark" aria-hidden="true"><svg viewBox="0 0 24 24"><use href="#i-spark"></use></svg></div>
+            <h2>小希</h2>
+            <p class="about-version">0.1.0</p>
+
+            <div class="about-info">
+              <div class="about-field">
+                <span class="about-field__label">版权信息</span>
+                <span class="about-field__value">为某女高中生定制开发</span>
+              </div>
+              <div class="about-field">
+                <span class="about-field__label">开发者信息</span>
+                <div class="about-field__value about-field__value--developer">
+                  <button type="button" class="developer-button" id="developerButton">你牛逼的邵远航哥哥 <svg class="icon" aria-hidden="true"><use href="#i-arrow-up-right"></use></svg></button>
+                </div>
+              </div>
+            </div>
+
+            <div class="about-easter" id="easterCount" hidden>「哥」× <span id="easterCountNum">0</span></div>
+            <button type="button" class="text-button about-back" id="aboutBackBottom">
+              <svg class="icon" aria-hidden="true"><use href="#i-arrow-left"></use></svg>返回设置
+            </button>
+          </div>
+        </div>
+      </section>
+    </main>
+  </div>
+
+  <dialog class="memory-dialog" id="memoryDialog" aria-labelledby="memoryDialogTitle">
+    <div class="memory-dialog__head">
+      <h2 id="memoryDialogTitle">记忆</h2>
+      <button type="button" class="icon-btn" id="memoryDialogClose" aria-label="关闭">
+        <svg class="icon" aria-hidden="true"><use href="#i-close"></use></svg>
+      </button>
+    </div>
+    <div class="memory-dialog__body">
+      <div class="memory-list" id="memoryList"></div>
+      <p class="empty-memory" id="emptyMemory" hidden>暂无记忆。</p>
+    </div>
+  </dialog>
+
+  <div class="toast" id="toast" role="status" aria-live="polite"></div>
+  <div class="easter-layer" id="easterLayer" aria-hidden="true"></div>
+  <div class="sr-only" id="liveRegion" aria-live="polite"></div>
+</body>
+</html>
