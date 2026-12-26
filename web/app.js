@@ -15,7 +15,6 @@
   const CONTEXT_LIMIT_CHARS = 600000;
   const PROMPTS = window.XIWO_PROMPTS;
   const LIMITS = PROMPTS.limits;
-  const LEGACY_DEFAULTS = PROMPTS.legacyDefaults || {};
   const DEFAULT_USER_PREFERENCES = String(PROMPTS.defaultUserPreferences || "").trim().slice(0, USER_PREF_MAX_LENGTH);
   const DEFAULT_TUTOR_PROMPT = PROMPTS.defaultTutorPrompt;
   const DEFAULT_CHAT_PROMPT = PROMPTS.defaultChatPrompt;
@@ -236,10 +235,6 @@
     return String(value == null ? "" : value).trim().slice(0, USER_PREF_MAX_LENGTH);
   }
 
-  function isLegacyDefault(value, legacyValue) {
-    return typeof legacyValue === "string" && String(value).trim() === legacyValue.trim();
-  }
-
   function normalizeParentPassword(value) {
     const password = String(value == null ? "" : value).trim();
     return PARENT_PASSWORD_PATTERN.test(password) ? password : "";
@@ -439,17 +434,14 @@
       : [];
     const storedTutorPrompt = typeof rawSettings.tutorPrompt === "string" ? rawSettings.tutorPrompt : null;
     const storedChatPrompt = typeof rawSettings.chatPrompt === "string" ? rawSettings.chatPrompt : null;
-    const storedUserPreferences = typeof raw.userPreferences === "string"
-      ? normalizeUserPreferences(raw.userPreferences)
-      : null;
     const settings = {
       modelId: Object.prototype.hasOwnProperty.call(MODEL_INFO, rawSettings.modelId) ? rawSettings.modelId : "deepseek-flash",
       webSearch: rawSettings.webSearch !== false,
       availableModels: rawModels.length ? rawModels : FALLBACK_MODEL_IDS.slice(),
       tutorKey: typeof rawSettings.tutorKey === "string" ? rawSettings.tutorKey : "",
       chatKey: typeof rawSettings.chatKey === "string" ? rawSettings.chatKey : "",
-      tutorPrompt: storedTutorPrompt === null || isLegacyDefault(storedTutorPrompt, LEGACY_DEFAULTS.tutorPrompt) ? DEFAULT_TUTOR_PROMPT : storedTutorPrompt,
-      chatPrompt: storedChatPrompt === null || isLegacyDefault(storedChatPrompt, LEGACY_DEFAULTS.chatPrompt) ? DEFAULT_CHAT_PROMPT : storedChatPrompt
+      tutorPrompt: storedTutorPrompt === null ? DEFAULT_TUTOR_PROMPT : storedTutorPrompt,
+      chatPrompt: storedChatPrompt === null ? DEFAULT_CHAT_PROMPT : storedChatPrompt
     };
 
     const conversations = Array.isArray(raw.conversations)
@@ -472,9 +464,9 @@
     return {
       version: 1,
       settings,
-      userPreferences: storedUserPreferences === null || isLegacyDefault(storedUserPreferences, LEGACY_DEFAULTS.userPreferences)
-        ? DEFAULT_USER_PREFERENCES
-        : storedUserPreferences,
+      userPreferences: typeof raw.userPreferences === "string"
+        ? normalizeUserPreferences(raw.userPreferences)
+        : DEFAULT_USER_PREFERENCES,
       parentPassword: normalizeParentPassword(raw.parentPassword),
       conversations,
       memories: normalizeMemories(raw.memories),
