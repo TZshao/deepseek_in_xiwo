@@ -17,12 +17,12 @@
 - 辅导 / 聊天双模式、独立会话；思考（低/高/最高，始终开启）、引导/答题、联网搜索、图片/文件、家长锁、模型切换（Flash / Pro）。
 - KaTeX：行内 `$...$`、块级 `$$...$$`，本地 `vendor/katex`。
 - 记忆按 `scope: tutor|chat` 隔离；没有后台记忆子模型。主模型在需要时输出隐藏 `<xiwo-meta>`（title/add/update/delete/followups），前端剥离、校验后写库；聊天记录里看不到这些块。
-- 标题和快捷追问也由同一个主模型 `<xiwo-meta>` 给出。`followups` 可选、最多 3 条、每条最多 32 字（提示要求 18 字），按本轮 assistant 持久化；`renderQuickReplies` 在辅导（引导/答题）和聊天都显示，没有就不显示。不再有写死的“再提示一下 / 给我参考答案”按钮；点击 `[data-followup]` 原文通过 `sendSuggestion` 当用户消息发出。
+- 标题和快捷追问也由同一个主模型 `<xiwo-meta>` 给出。`followups` 可选、最多 3 条、每条最多 18 字（与 `prompts.js` 的 `LIMITS` 共用同一组限制），按本轮 assistant 持久化；`renderQuickReplies` 在辅导（引导/答题）和聊天都显示，没有就不显示。不再有写死的“再提示一下 / 给我参考答案”按钮；点击 `[data-followup]` 原文通过 `sendSuggestion` 当用户消息发出。
 - 缓存友好布局：开头 system 静态（固定规则 + 模式规则 + 家长提示词）；当前日期→每轮 `latest_reminder`；长期记忆 / 最近会话片段 / 待命名→每条 user 消息前的动态 system 消息，存到该 user 消息的隐藏 `turnContext`，旧轮次原样回传。`buildApiMessages` 里会把旧轮次的「待命名」去掉（仅一次）。
   - 不要再把记忆、日期、会话片段或待命名塞回开头 system；会重新破坏 DeepSeek 前缀缓存。
 - 上下文容量：`CONTEXT_WARN_CHARS = 500000`、`CONTEXT_LIMIT_CHARS = 600000`，按 `JSON.stringify(buildRequestBody(conversation).messages).length` 算（包含 system/偏好/reminder/附件）。`updateContextCapacityUI` 在 50 万显示 `#contextNotice` 黄条“上下文容量即将耗尽”，60 万设 `contextFull`，禁用输入框/附件/切换按钮/发送并把占位改为“上下文已满，请开新对话”。`trimApiMessagesToBudget` 已删除：**不裁剪历史、不截断模型输出、不做摘要压缩**。`submitComposer` 在中断当前生成和写入状态前，先给拟发送的消息算 `contextUsageForConversation(prospectiveConversation)`，>60 万直接拦截并 toast；流式过程中绝不因满额中断。切会话/新对话/刷新都会重新计算并恢复输入状态。渲染顺序须先 `updateContextCapacityUI` 再 `renderQuickReplies`，因为满额时快捷追问要隐藏。
 - `userPreferences` 是用户级提示词：独立 `role: "user"`、`name: "xiwo_preferences"` 消息，按每条用户消息的隐藏快照 `message.userPreferences` 生成，每轮都放在该轮 `latest_reminder` / 用户原话之前；清空时有一条 `name` 相同的清空消息。它**不在 `buildSystemPrompt` 里**，不要强行改成 system 或合并进用户原话。历史不裁剪，所以不需要旧轮次裁剪逻辑。
-- 默认用户偏好是 `web/prompts.js` 的 `defaultUserPreferences`（简短、直接、先结论/关键步骤）。`freshState` 用默认值；`normalizeState` 如果本地 `userPreferences` 是字符串就原样用（包括空字符串），没有这个字段才用默认值。清空后刷新仍为空。没有 `userPreferencesExplicit` 或 legacy 迁移标记。
+- 默认用户偏好是 `web/prompts.js` 的 `defaultUserPreferences`（简短、直接、先说重点）。`freshState` 用默认值；`normalizeState` 对空字符串和自定义内容原样保留，缺失或恰好等于 `legacyDefaults.userPreferences`（上一版默认）时用当前默认。清空后刷新仍为空。没有 `userPreferencesExplicit` 标记。
 - 用户级偏好 UI 在设置页最上方（`#userPreferences` / `#savePreferences`），不受家长锁限制；父提示词仍是 system 内的家长设置，二者不要混用。
 - 家长密码是真实的本地校验：`state.parentPassword`（顶级字段，4–64 位数字/英文，local 明文，和 key 同威胁模型）。首次在家长面板保存设置前必须设置；之后 gate 必须与 `state.parentPassword` 完全一致；面板里的密码输入留空保存保持原密码、填新值则替换；锁定时清空输入。旧状态没有密码时，点 gate 进入面板要求先设置。密码不进入系统提示、对话、日志或上报。
 - 函数绘图（AI 触发，学生不输入、不调参）：主模型输出隐藏 `<xiwo-plot>` JSON；`app.js` 里 `normalizePlotSpec`、`compilePlotExpression`（自写解析器，无 eval）、`buildPlotFigureHTML` 生成静态 SVG。
@@ -36,11 +36,11 @@
 
 ## 提示词配置（重要）
 
-- 全部在 `web/prompts.js` 的 `window.XIWO_PROMPTS`：默认家长提示词、默认用户偏好、身份、模式规则、家长前缀、记忆 meta 规则（含 `followups` 可选字段）、`<xiwo-plot>` 说明、web search/LaTeX/安全、每轮上下文文字。
+- 提示词文案、输出协议、`LIMITS` 和 `legacyDefaults` 全部在 `web/prompts.js` 的 `window.XIWO_PROMPTS`：默认家长提示词、默认用户偏好、身份、模式规则、家长前缀、记忆 meta 规则（含 `followups` 可选字段）、`<xiwo-plot>` 说明、web search/准确性/LaTeX/安全、每轮上下文文字。`prompts.js` 已改成按区块、逐句的 `joinLines(...)` 写法。
 - `app.js` 只通过 `PROMPTS` 取值和动态拼接；改文案不需要动 app.js。
 - `{{model}}` 会被模型显示名替换。`<xiwo-meta>` / `<xiwo-plot>` 的标签名和字段名是前端解析协议，不是文案，不能随便改。
-- 改 `prompts.js` 的默认家长提示词，不会覆盖浏览器里已经保存过的 `settings.tutorPrompt` / `chatPrompt`。没有 legacy 数组或迁移逻辑：本地有字符串就保留，没有才用当前默认值。系统始终读取当前配置里的 system 文案。
-- **层级约定（已按用户指导落地）**：`baseSystemRole` 只给 DeepSeek Learn、希沃运行环境、当前模型和“辅导型智能体”身份；`system.environment` 默认简体中文；`system.userPreferenceAuthority` 静态说明用户偏好决定语气/表达风格/人设、但不越过模式/安全/准确性/当前任务/输出协议。默认辅导提示词聚焦辅导边界与引导/答题；默认聊天提示词只有正常聊天 + “谨慎对待角色扮演，尤其情感/伦理类型果断拒绝”。不得在系统/默认模式提示词里写沉稳、口语、简短、人设等风格要求。动态 `turnContext` 和 `memoryMeta.title` 也去掉“自然”类风格词。
+- 改 `prompts.js` 的默认家长提示词，不会覆盖家长改过的 `settings.tutorPrompt` / `chatPrompt`；若本地保存的是上一版默认全文（`legacyDefaults`），`normalizeState` 会升级成当前默认。系统始终读取当前配置里的 system 文案。
+- **层级约定（已按用户指导落地）**：`baseSystemRole` 只给 DeepSeek Learn、希沃运行环境、当前模型和“辅导型智能体”身份（不再写“女高中生”）；`system.environment` 默认简体中文；`system.userPreferenceAuthority` 只写一次优先级：用户偏好决定语气/表达风格/人设，家长提示词只作补充，二者都不能越过模式、辅导方式、安全、准确性、当前任务和输出协议。辅导边界与引导/答题只在固定 system 写一次；默认辅导提示词只补充教法（她给出做法时结合过程）；默认聊天提示词只保留正常聊天。角色扮演和追更找章节的边界移到固定 `system.safety`（普通角色扮演仍然允许），并新增固定 `system.accuracy` 准确性兜底。不得在系统/默认模式提示词里写沉稳、口语、简短、人设等风格要求；动态 `turnContext` 和 `memoryMeta.title` 也去掉“自然”类风格词。`system.tutorMemoryBoundary` 已删除，辅导只参考学习记忆并入 `tutorMode`。
 - `buildTurnContext` 用 `turnContext` 配置里的 `prefix` / `titlePending`；`buildApiMessages` 的清理逻辑也读同一份，改这两项时一起生效。
 
 ## 已验证的点
@@ -50,6 +50,7 @@
 - 缓存命中：短对话真实命中只有 1024→1536 tokens（prompt 2679）。前缀修复已完成，但没有证明长对话命中率恢复；不能把“已修根因”说成“已验证高命中”。
 - 绘图真实 API：二次函数 `y=x^2-2x-3`、极坐标 `r=2cos(3θ)` 均由模型自己输出 plot block 并在前端生成 SVG。可视化/移动宽度/刷新后保留/无控制台报错均检查过。
 - 标题/绘图同轮：曾出现模型只输出 plot 没给 meta，已把“本轮上下文有《当前会话：待命名。》时本轮必须输出带 title 的 `<xiwo-meta>`”写进 meta 提示词并真实复测成功。
+- 本轮提示词去重与文案整理（2026-12-26 晚）：已通过 `node --check` 和默认提示词字段/长度/限制读取的本地检查；未重新调用真实 API，新增安全边界和准确性文案的真实表现需后续对话验收；安卓与云端包未重建。
 
 ## 安卓版与云端：已实现（需真机验收）
 
@@ -70,7 +71,7 @@
 ## 约束 / 不要重新引入的坑
 
 - 对外应用名统一是 **DeepSeek Learn**（安卓桌面名、网页 title、About、后台标题）；`xiwo` / `cn.xiwo.learning` / `xiwo_preferences` 只是历史内部标识和协议键，不要为了改品牌去改它们，否则会断开既有 IndexedDB、签名公钥路径和偏好消息兼容。
-- 学生是女高中生；语气、回复风格和人设由用户偏好决定，不写回系统/模式默认提示词；聊天默认提示词保留情感/伦理类角色扮演的拒绝要求。
+- 提示词不再写学生性别；语气、回复风格和人设由用户偏好决定，不写回系统/模式默认提示词。普通角色扮演允许，低俗成人向角色扮演和娱乐性追更/找章节的边界放在固定 `system.safety`，不要再放回可改的默认聊天提示词。
 - 思考始终开；只留低/高/最高。不要温度控件。
 - 不要后台记忆/标题子模型；不要每轮自动整理。
 - 辅导只做学习；记忆 tutors 只学习，聊天可带两类。不要把“问过/测试过”当作“学过”。

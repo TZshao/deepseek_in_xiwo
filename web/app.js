@@ -14,6 +14,8 @@
   const CONTEXT_WARN_CHARS = 500000;
   const CONTEXT_LIMIT_CHARS = 600000;
   const PROMPTS = window.XIWO_PROMPTS;
+  const LIMITS = PROMPTS.limits;
+  const LEGACY_DEFAULTS = PROMPTS.legacyDefaults || {};
   const DEFAULT_USER_PREFERENCES = String(PROMPTS.defaultUserPreferences || "").trim().slice(0, USER_PREF_MAX_LENGTH);
   const DEFAULT_TUTOR_PROMPT = PROMPTS.defaultTutorPrompt;
   const DEFAULT_CHAT_PROMPT = PROMPTS.defaultChatPrompt;
@@ -234,6 +236,10 @@
     return String(value == null ? "" : value).trim().slice(0, USER_PREF_MAX_LENGTH);
   }
 
+  function isLegacyDefault(value, legacyValue) {
+    return typeof legacyValue === "string" && String(value).trim() === legacyValue.trim();
+  }
+
   function normalizeParentPassword(value) {
     const password = String(value == null ? "" : value).trim();
     return PARENT_PASSWORD_PATTERN.test(password) ? password : "";
@@ -245,11 +251,11 @@
     const result = [];
     for (const item of value) {
       if (typeof item !== "string") continue;
-      const text = item.replace(/\s+/g, " ").trim().slice(0, 32);
+      const text = item.replace(/\s+/g, " ").trim().slice(0, LIMITS.followupTextMax);
       if (!text || seen.has(text)) continue;
       seen.add(text);
       result.push(text);
-      if (result.length >= 3) break;
+      if (result.length >= LIMITS.followupCountMax) break;
     }
     return result;
   }
@@ -433,14 +439,17 @@
       : [];
     const storedTutorPrompt = typeof rawSettings.tutorPrompt === "string" ? rawSettings.tutorPrompt : null;
     const storedChatPrompt = typeof rawSettings.chatPrompt === "string" ? rawSettings.chatPrompt : null;
+    const storedUserPreferences = typeof raw.userPreferences === "string"
+      ? normalizeUserPreferences(raw.userPreferences)
+      : null;
     const settings = {
       modelId: Object.prototype.hasOwnProperty.call(MODEL_INFO, rawSettings.modelId) ? rawSettings.modelId : "deepseek-flash",
       webSearch: rawSettings.webSearch !== false,
       availableModels: rawModels.length ? rawModels : FALLBACK_MODEL_IDS.slice(),
       tutorKey: typeof rawSettings.tutorKey === "string" ? rawSettings.tutorKey : "",
       chatKey: typeof rawSettings.chatKey === "string" ? rawSettings.chatKey : "",
-      tutorPrompt: storedTutorPrompt === null ? DEFAULT_TUTOR_PROMPT : storedTutorPrompt,
-      chatPrompt: storedChatPrompt === null ? DEFAULT_CHAT_PROMPT : storedChatPrompt
+      tutorPrompt: storedTutorPrompt === null || isLegacyDefault(storedTutorPrompt, LEGACY_DEFAULTS.tutorPrompt) ? DEFAULT_TUTOR_PROMPT : storedTutorPrompt,
+      chatPrompt: storedChatPrompt === null || isLegacyDefault(storedChatPrompt, LEGACY_DEFAULTS.chatPrompt) ? DEFAULT_CHAT_PROMPT : storedChatPrompt
     };
 
     const conversations = Array.isArray(raw.conversations)
@@ -463,9 +472,9 @@
     return {
       version: 1,
       settings,
-      userPreferences: typeof raw.userPreferences === "string"
-        ? normalizeUserPreferences(raw.userPreferences)
-        : DEFAULT_USER_PREFERENCES,
+      userPreferences: storedUserPreferences === null || isLegacyDefault(storedUserPreferences, LEGACY_DEFAULTS.userPreferences)
+        ? DEFAULT_USER_PREFERENCES
+        : storedUserPreferences,
       parentPassword: normalizeParentPassword(raw.parentPassword),
       conversations,
       memories: normalizeMemories(raw.memories),
@@ -829,7 +838,7 @@
     if (!Array.isArray(rawCurves)) return null;
     const curves = [];
     for (const item of rawCurves) {
-      if (curves.length >= 3) break;
+      if (curves.length >= LIMITS.plotCurveMax) break;
       const source = typeof item === "string" ? item : (item && typeof item.expr === "string" ? item.expr : "");
       const expr = String(source || "").trim();
       if (!expr || expr.length > 240) continue;
@@ -846,7 +855,7 @@
     if (xRange) plot.xRange = xRange;
     if (yRange) plot.yRange = yRange;
     if (thetaRange) plot.thetaRange = thetaRange;
-    if (typeof raw.caption === "string" && raw.caption.trim()) plot.caption = raw.caption.trim().slice(0, 120);
+    if (typeof raw.caption === "string" && raw.caption.trim()) plot.caption = raw.caption.trim().slice(0, LIMITS.captionTextMax);
     return plot;
   }
 
@@ -856,7 +865,7 @@
     for (const item of raw) {
       const plot = normalizePlotSpec(item);
       if (plot) list.push(plot);
-      if (list.length >= 2) break;
+      if (list.length >= LIMITS.plotCountMax) break;
     }
     return list;
   }
@@ -2347,7 +2356,6 @@
     return [
       meta.heading,
       meta.usage,
-      meta.mustTitle,
       conversation.mode === "tutor" ? meta.tutorRule : meta.chatRule,
       meta.evidence,
       meta.limits,
@@ -2415,13 +2423,8 @@
       }
       const tutorPrompt = state.settings.tutorPrompt.trim();
       if (tutorPrompt) {
-        parts.push(
-          conversation.tutorStyle === "answer"
-            ? copy.tutorAnswerParentPrefix + tutorPrompt
-            : copy.tutorParentPrefix + tutorPrompt
-        );
+        parts.push(copy.tutorParentPrefix + tutorPrompt);
       }
-      parts.push(copy.tutorMemoryBoundary);
     } else {
       parts.push(copy.chatMode);
       if (state.settings.chatPrompt.trim()) parts.push(state.settings.chatPrompt.trim());
@@ -2434,6 +2437,7 @@
       parts.push(copy.webSearch);
     }
 
+    parts.push(copy.accuracy);
     parts.push(copy.latex);
     parts.push(copy.safety);
     return parts.join("\n\n");
@@ -2979,9 +2983,9 @@
       let title = meta.title.replace(/\s+/g, " ").trim().replace(/^["'“”]+|["'“”]+$/g, "");
       if (conversation.mode === "tutor" && title) {
         if (title.indexOf("-") === -1) title = `学-${title}`;
-        title = shorten(title, 24);
+        title = shorten(title, LIMITS.titleTextMax);
       } else {
-        title = shorten(title, 18);
+        title = shorten(title, LIMITS.titleTextMax);
       }
       if (title && title !== "新对话") {
         conversation.title = title;
@@ -3002,13 +3006,13 @@
     if (Array.isArray(meta.update)) {
       let updateCount = 0;
       for (const item of meta.update) {
-        if (updateCount >= 1) break;
+        if (updateCount >= LIMITS.memoryUpdateMax) break;
         if (!item || typeof item !== "object" || typeof item.id !== "string") continue;
         const memoryId = item.id.trim().replace(/^\[|\]$/g, "");
         const memory = state.memories.find((candidate) => candidate.id === memoryId);
         if (!canEditMemory(memory)) continue;
         const text = cleanMemoryText(item.text);
-        if (text.length < 4 || text.length > 80) continue;
+        if (text.length < LIMITS.memoryTextMin || text.length > LIMITS.memoryTextMax) continue;
         if (memory.scope === "tutor" && inferMemoryScope(text) !== "tutor") continue;
         const normalized = normalizeMemoryForCompare(text);
         if (!normalized || normalized === normalizeMemoryForCompare(memory.text)) continue;
@@ -3024,7 +3028,7 @@
     if (Array.isArray(meta.delete)) {
       let deleteCount = 0;
       for (const rawId of meta.delete) {
-        if (deleteCount >= 1) break;
+        if (deleteCount >= LIMITS.memoryDeleteMax) break;
         const raw = typeof rawId === "string" ? rawId : (rawId && typeof rawId.id === "string" ? rawId.id : "");
         const memoryId = raw.trim().replace(/^\[|\]$/g, "");
         const memory = state.memories.find((candidate) => candidate.id === memoryId);
@@ -3044,10 +3048,10 @@
       );
       let added = 0;
       for (const item of meta.add) {
-        if (added >= 2) break;
+        if (added >= LIMITS.memoryAddMax) break;
         if (typeof item !== "string") continue;
         const text = cleanMemoryText(item);
-        if (text.length < 4 || text.length > 80) continue;
+        if (text.length < LIMITS.memoryTextMin || text.length > LIMITS.memoryTextMax) continue;
         if (memoryScope === "tutor" && inferMemoryScope(text) !== "tutor") continue;
         const normalized = normalizeMemoryForCompare(text);
         if (!normalized || known.has(normalized)) continue;
