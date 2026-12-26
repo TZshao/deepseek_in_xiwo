@@ -11,7 +11,8 @@
   const USER_PREF_NAME = "xiwo_preferences";
   const USER_PREF_MAX_LENGTH = 600;
   const PARENT_PASSWORD_PATTERN = /^[A-Za-z0-9]{4,64}$/;
-  const CONTEXT_CHAR_BUDGET = 800000;
+  const CONTEXT_WARN_CHARS = 500000;
+  const CONTEXT_LIMIT_CHARS = 600000;
   const PROMPTS = window.XIWO_PROMPTS;
   const DEFAULT_USER_PREFERENCES = String(PROMPTS.defaultUserPreferences || "").trim().slice(0, USER_PREF_MAX_LENGTH);
   const DEFAULT_TUTOR_PROMPT = PROMPTS.defaultTutorPrompt;
@@ -60,6 +61,7 @@
     conversationTitle: $("#conversationTitle"),
     messages: $("#messages"),
     composer: $("#composer"),
+    contextNotice: $("#contextNotice"),
     quickReplies: $("#quickReplies"),
     attachmentStrip: $("#attachmentStrip"),
     composerInput: $("#composerInput"),
@@ -137,6 +139,7 @@
   let liveTimer = null;
   let refreshTimer = null;
   let fileJobs = 0;
+  let contextFull = false;
   let streamUiTimer = null;
   let draftControls = { effort: "high", tutorStyle: "guide" };
   let settingsScrollPos = 0;
@@ -234,6 +237,21 @@
   function normalizeParentPassword(value) {
     const password = String(value == null ? "" : value).trim();
     return PARENT_PASSWORD_PATTERN.test(password) ? password : "";
+  }
+
+  function normalizeAssistantFollowups(value) {
+    if (!Array.isArray(value)) return [];
+    const seen = new Set();
+    const result = [];
+    for (const item of value) {
+      if (typeof item !== "string") continue;
+      const text = item.replace(/\s+/g, " ").trim().slice(0, 32);
+      if (!text || seen.has(text)) continue;
+      seen.add(text);
+      result.push(text);
+      if (result.length >= 3) break;
+    }
+    return result;
   }
 
   function buildUserPreferenceMessage(value) {
@@ -342,6 +360,10 @@
       if (message.usage && typeof message.usage === "object") result.usage = message.usage;
       const plots = normalizePlotSpecs(Array.isArray(message.plots) ? message.plots : assistantPayload.plots);
       if (status === "done" && plots.length) result.plots = plots;
+      if (status === "done") {
+        const followups = normalizeAssistantFollowups(message.followups);
+        if (followups.length) result.followups = followups;
+      }
     } else if (typeof message.turnContext === "string" && message.turnContext.trim()) {
       result.turnContext = message.turnContext;
     }
@@ -1813,26 +1835,21 @@
 
   function renderQuickReplies() {
     const conversation = activeConversation();
-    let visible = false;
-    if (
-      currentView === "conversation" &&
-      state.activeMode === "tutor" &&
-      conversation &&
-      conversation.tutorStyle !== "answer" &&
-      conversation.messages.length &&
-      !activeGen
-    ) {
-      const last = conversation.messages[conversation.messages.length - 1];
-      visible = Boolean(last && last.role === "assistant" && last.status === "done" && last.tutorKind === "hint");
-    }
+    const last = conversation && conversation.messages.length
+      ? conversation.messages[conversation.messages.length - 1]
+      : null;
+    const followups = last && last.role === "assistant" && last.status === "done" && Array.isArray(last.followups)
+      ? last.followups
+      : [];
+    const visible = currentView === "conversation" && !activeGen && !contextFull && followups.length > 0;
     if (!visible) {
       ui.quickReplies.hidden = true;
       ui.quickReplies.innerHTML = "";
       return;
     }
-    ui.quickReplies.innerHTML =
-      '<button type="button" class="quick-reply" data-quick-reply="hint">再提示一下</button>' +
-      '<button type="button" class="quick-reply" data-quick-reply="reference">给我参考答案</button>';
+    ui.quickReplies.innerHTML = followups.map((text) =>
+      `<button type="button" class="quick-reply" data-followup="${escapeHtml(text)}">${escapeHtml(text)}</button>`
+    ).join("");
     ui.quickReplies.hidden = false;
   }
 
@@ -1878,8 +1895,9 @@
       }
     }
 
-    renderQuickReplies();
     renderComposerControls();
+    updateContextCapacityUI();
+    renderQuickReplies();
 
     if (settings.forceScroll || nearBottom) {
       window.requestAnimationFrame(() => {
@@ -1932,7 +1950,37 @@
     else draftControls.tutorStyle = style;
     scheduleSave(true);
     renderComposerControls();
+    updateContextCapacityUI();
     renderQuickReplies();
+  }
+
+  function updateContextCapacityUI() {
+    const conversation = activeConversation();
+    const chars = contextUsageForConversation(conversation);
+    const warning = Boolean(conversation && chars >= CONTEXT_WARN_CHARS && chars < CONTEXT_LIMIT_CHARS);
+    contextFull = Boolean(conversation && chars >= CONTEXT_LIMIT_CHARS);
+
+    if (ui.contextNotice) {
+      if (contextFull) {
+        ui.contextNotice.textContent = `上下文已满（约 ${(chars / 10000).toFixed(1)} 万 / 60 万字），请开新对话。`;
+      } else if (warning) {
+        ui.contextNotice.textContent = `上下文容量即将耗尽（约 ${(chars / 10000).toFixed(1)} 万 / 60 万字）。`;
+      } else {
+        ui.contextNotice.textContent = "";
+      }
+      ui.contextNotice.hidden = !contextFull && !warning;
+      ui.contextNotice.classList.toggle("is-full", contextFull);
+    }
+
+    ui.composer.classList.toggle("is-context-full", contextFull);
+    ui.composerInput.disabled = contextFull;
+    ui.attachButton.disabled = contextFull;
+    ui.effortButton.disabled = contextFull;
+    ui.tutorStyleButton.disabled = contextFull;
+    ui.composerInput.placeholder = contextFull
+      ? "上下文已满，请开新对话"
+      : (state.activeMode === "chat" ? "输入消息" : "把题目打在这里，或添加图片 / 文件");
+    updateSendButton();
   }
 
   function updateSendButton() {
@@ -1950,7 +1998,7 @@
       ui.sendButton.setAttribute("aria-label", "停止生成");
       ui.sendButton.innerHTML = '<svg class="icon" aria-hidden="true"><use href="#i-stop"></use></svg>';
     } else {
-      ui.sendButton.disabled = !(hasContent && fileJobs === 0);
+      ui.sendButton.disabled = !(hasContent && fileJobs === 0) || contextFull;
       ui.sendButton.setAttribute("aria-label", "发送消息");
       ui.sendButton.innerHTML = '<svg class="icon" aria-hidden="true"><use href="#i-send"></use></svg>';
     }
@@ -2304,6 +2352,7 @@
       meta.evidence,
       meta.limits,
       meta.title,
+      meta.followups,
       meta.format
     ].join("\n");
   }
@@ -2481,29 +2530,12 @@
     return result;
   }
 
-  function trimApiMessagesToBudget(messages) {
-    while (messages.length > 2) {
-      let length = 0;
-      try {
-        length = JSON.stringify(messages).length;
-      } catch (error) {
-        break;
-      }
-      if (length <= CONTEXT_CHAR_BUDGET) break;
-      const firstUser = messages.findIndex((message, index) => index > 0 && message.role === "user" && !isUserPreferenceMessage(message));
-      if (firstUser < 0) break;
-      let cutStart = firstUser;
-      while (cutStart > 1 && (messages[cutStart - 1].role === "system" || messages[cutStart - 1].role === "latest_reminder" || isUserPreferenceMessage(messages[cutStart - 1]))) {
-        cutStart -= 1;
-      }
-      const nextUser = messages.findIndex((message, index) => index > firstUser && message.role === "user" && !isUserPreferenceMessage(message));
-      if (nextUser < 0) break;
-      let nextStart = nextUser;
-      while (nextStart > cutStart && (messages[nextStart - 1].role === "system" || messages[nextStart - 1].role === "latest_reminder" || isUserPreferenceMessage(messages[nextStart - 1]))) {
-        nextStart -= 1;
-      }
-      if (nextStart <= cutStart) break;
-      messages.splice(cutStart, nextStart - cutStart);
+  function contextUsageForConversation(conversation) {
+    if (!conversation) return 0;
+    try {
+      return JSON.stringify(buildRequestBody(conversation).messages).length;
+    } catch (error) {
+      return 0;
     }
   }
 
@@ -2511,7 +2543,6 @@
     const info = modelInfo(state.settings.modelId);
     const system = { role: "system", content: buildSystemPrompt(conversation) };
     const messages = [system, ...buildApiMessages(conversation, excludeAssistantId)];
-    trimApiMessagesToBudget(messages);
 
     const body = {
       model: state.settings.modelId,
@@ -2582,6 +2613,7 @@
       const message = conversation && conversation.messages.find((item) => item.id === gen.messageId);
       if (conversation && activeConversation()?.id === conversation.id && message) {
         replaceAssistantElement(message);
+        updateContextCapacityUI();
         renderQuickReplies();
       }
       updateSendButton();
@@ -2775,9 +2807,13 @@
       else delete assistant.plots;
       finalizeAssistant(assistant, result);
       if (assistant.status === "done") {
+        const followups = normalizeAssistantFollowups(metaResult.meta && metaResult.meta.followups);
+        if (followups.length) assistant.followups = followups;
+        else delete assistant.followups;
         if (metaResult.meta) applyAssistantMeta(conversation, metaResult.meta);
       } else {
         delete assistant.plots;
+        delete assistant.followups;
       }
     } catch (error) {
       if (activeGen !== gen) return;
@@ -2786,6 +2822,7 @@
       gen.errorCode = error && error.code ? String(error.code).slice(0, 80) : "";
       assistant.text = visibleAssistantText(assistant.text);
       delete assistant.plots;
+      delete assistant.followups;
       if (error && (error.name === "AbortError" || gen.controller.signal.aborted)) {
         assistant.status = "stopped";
       } else {
@@ -2801,6 +2838,7 @@
         renderSidebar(false);
         if (currentView === "conversation" && activeConversation()?.id === conversation.id) {
           if (!replaceAssistantElement(assistant)) renderConversation({ forceScroll: false });
+          updateContextCapacityUI();
           renderQuickReplies();
           updateSendButton();
         }
@@ -2811,11 +2849,9 @@
 
   /* ---------- Sending ---------- */
 
-  function ensureConversationForSend(mode, text) {
-    let conversation = activeConversation();
-    if (conversation) return conversation;
+  function createConversationForSend(mode, text) {
     const now = Date.now();
-    conversation = {
+    return {
       id: uid("conv"),
       mode,
       title: mode === "chat" ? (text ? shorten(text, 14) : "图片 / 文件") : "新对话",
@@ -2826,9 +2862,6 @@
       updatedAt: now,
       messages: []
     };
-    state.conversations.push(conversation);
-    state.activeIds[mode] = conversation.id;
-    return conversation;
   }
 
   function submitComposer() {
@@ -2852,10 +2885,14 @@
       showToast("当前模型不支持图片或文件，请让家长切换 Flash");
       return;
     }
+    if (contextFull) {
+      showToast("上下文已满，请开新对话");
+      return;
+    }
 
-    if (activeGen) interruptActiveGeneration();
-
-    const conversation = ensureConversationForSend(mode, text);
+    const existingConversation = activeConversation();
+    const newConversation = !existingConversation;
+    const conversation = existingConversation || createConversationForSend(mode, text);
     const tutorKind = mode === "tutor"
       ? (conversation.tutorStyle === "answer" ? "answer" : (detectQuickIntent(text) || "hint"))
       : "chat";
@@ -2870,6 +2907,21 @@
     };
     if (turnContext) userMessage.turnContext = turnContext;
     if (state.userPreferences) userMessage.userPreferences = state.userPreferences;
+
+    const prospectiveConversation = Object.assign({}, conversation, {
+      messages: conversation.messages.concat(userMessage)
+    });
+    if (contextUsageForConversation(prospectiveConversation) > CONTEXT_LIMIT_CHARS) {
+      showToast("发送后上下文会超过 60 万字上限，请开新对话或缩短消息");
+      updateContextCapacityUI();
+      return;
+    }
+
+    if (activeGen) interruptActiveGeneration();
+    if (newConversation) {
+      state.conversations.push(conversation);
+      state.activeIds[mode] = conversation.id;
+    }
     conversation.messages.push(userMessage);
     if (mode === "chat" && conversation.needsTitle) {
       conversation.title = text ? shorten(text, 14) : "图片 / 文件";
@@ -3427,10 +3479,10 @@
   });
 
   ui.quickReplies.addEventListener("click", (event) => {
-    const button = event.target.closest("[data-quick-reply]");
+    const button = event.target.closest("[data-followup]");
     if (!button) return;
     if (activeGen) return;
-    sendSuggestion(button.dataset.quickReply === "reference" ? "给我参考答案" : "再提示一下");
+    sendSuggestion(button.dataset.followup || "");
   });
 
   ui.composer.addEventListener("submit", (event) => {

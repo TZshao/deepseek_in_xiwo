@@ -1037,6 +1037,25 @@ button:disabled {
   background: var(--bg);
 }
 
+.context-notice {
+  max-width: 850px;
+  margin: 0 auto 8px;
+  padding: 8px 12px;
+  border: 1px solid #f1d49a;
+  border-radius: 10px;
+  background: #fff8e8;
+  color: #7a5312;
+  font-size: 12.5px;
+  line-height: 19px;
+  text-align: center;
+}
+
+.context-notice.is-full {
+  border-color: #f0b8b3;
+  background: #fff1f0;
+  color: #a52a20;
+}
+
 .composer {
   position: relative;
   width: 100%;
@@ -1075,6 +1094,12 @@ button:disabled {
 
 .composer textarea:focus-visible {
   outline: none;
+}
+
+.composer textarea:disabled {
+  color: var(--text-3);
+  cursor: not-allowed;
+  opacity: 0.7;
 }
 
 .composer__bar {
@@ -1120,6 +1145,11 @@ button:disabled {
 .composer-action[aria-expanded="true"] {
   color: var(--text);
   background: var(--hover);
+}
+
+.composer-action:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
 }
 
 .composer-action .icon {
