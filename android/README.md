@@ -23,7 +23,7 @@ cd D:\deepseek\deepseek_in_xiwo\android
 | --- | --- | --- |
 | `xiwoCloudBaseUrl` | `http://114.116.250.240:29911/xiwo` | 云端根地址。更新读 `<base>/update/manifest.json`，上报发 `<base>/report`。设置 `""` 可完全关闭网络上报与 Web 更新。正式建议 HTTPS。 |
 | `xiwoReportToken` | 空 | 可选上报头 `X-Xiwo-Report-Token`。与服务端 `XIWO_REPORT_TOKEN` 一致；这是防滥用标记，不是秘密的替代品。 |
-| `xiwoBundledWebVersion` | `3` | APK 内置 `web/` 对应的整数版本（1.0.2 对应 3）。APK 内置了更新的 Web 资源时要递增；云端 bundle 必须大于当前 active 与 badVersion 才会安装。 |
+| `xiwoBundledWebVersion` | `4` | APK 内置 `web/` 对应的整数版本（1.0.3 对应 4）。APK 内置了更新的 Web 资源时要递增；云端 bundle 必须大于当前 active 与 badVersion 才会安装。 |
 
 默认 HTTP 例外只在 `res/xml/network_security_config.xml` 对 `114.116.250.240`、`10.0.2.2`、`127.0.0.1`、`localhost` 放开；其他地址使用 HTTP 会被系统拦截。改到其他域名请配 HTTPS，不要全局放开明文。
 

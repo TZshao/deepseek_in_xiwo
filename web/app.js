@@ -21,6 +21,7 @@
     messageChars: 180,
     totalChars: 4000
   };
+  const CHAT_STARTER_MEMORY_LIMIT = 30;
   const DEFAULT_USER_PREFERENCES = String(PROMPTS.defaultUserPreferences || "").trim().slice(0, USER_PREF_MAX_LENGTH);
   const DEFAULT_TUTOR_PROMPT = PROMPTS.defaultTutorPrompt;
   const DEFAULT_CHAT_PROMPT = PROMPTS.defaultChatPrompt;
@@ -152,6 +153,7 @@
   let draftControls = { effort: "high", tutorStyle: "guide" };
   let settingsScrollPos = 0;
   let saveFailureShown = false;
+  let chatStarterCache = { key: "", items: [], pendingKey: "", failedKey: "", failedAt: 0 };
 
   /* ---------- General helpers ---------- */
 
@@ -1831,15 +1833,27 @@
 
   function renderEmptyState() {
     const isChat = state.activeMode === "chat";
-    const suggestions = isChat
-      ? ["今天学校怎么样", "最近有点累", "为什么天空是蓝的？"]
-      : ["先别给答案，我想自己试", "从第一步开始提示", "先帮我读懂题目"];
+    let suggestionsHtml = "";
+    if (isChat) {
+      const contextKey = buildChatStarterContext();
+      if (contextKey) {
+        if (chatStarterCache.key === contextKey) {
+          const suggestions = chatStarterCache.items;
+          if (suggestions.length) {
+            suggestionsHtml = `<div class="empty__suggestions">` +
+              suggestions.map((text) => `<button type="button" class="empty__suggestion" data-suggestion="${escapeHtml(text)}">${escapeHtml(text)}</button>`).join("") +
+              `</div>`;
+          }
+        } else {
+          requestChatStarterSuggestions(contextKey);
+        }
+      }
+    }
     return (
       `<div class="empty">` +
       `<h2>${isChat ? "今天想聊点什么？" : "把卡住的地方拿出来"}</h2>` +
-      `<div class="empty__suggestions">` +
-      suggestions.map((text) => `<button type="button" class="empty__suggestion" data-suggestion="${escapeHtml(text)}">${escapeHtml(text)}</button>`).join("") +
-      `</div></div>`
+      suggestionsHtml +
+      `</div>`
     );
   }
 
@@ -2351,6 +2365,115 @@
     if (index === -1) return context;
     const kept = context.slice(0, index).replace(/\s+$/, "");
     return kept === PROMPTS.turnContext.prefix ? "" : kept;
+  }
+
+  function buildChatStarterContext() {
+    const blocks = [];
+    const memoryLines = [];
+    for (const memory of memoriesForScope("tutor", CHAT_STARTER_MEMORY_LIMIT)) {
+      memoryLines.push(`- [学习] ${memory.text}`);
+    }
+    for (const memory of memoriesForScope("chat", CHAT_STARTER_MEMORY_LIMIT)) {
+      memoryLines.push(`- [聊天] ${memory.text}`);
+    }
+    if (memoryLines.length) blocks.push(PROMPTS.chatStarters.memoryHeading + "\n" + memoryLines.join("\n"));
+    if (state.settings.recentSnippets) {
+      const snippets = buildRecentSnippets("");
+      if (snippets) blocks.push(PROMPTS.chatStarters.recentHeading + "\n" + snippets);
+    }
+    return blocks.join("\n\n");
+  }
+
+  function normalizeChatStarterSuggestions(value) {
+    if (!Array.isArray(value)) return [];
+    const seen = new Set();
+    const result = [];
+    for (const item of value) {
+      if (typeof item !== "string") continue;
+      const text = item.replace(/\s+/g, " ").trim().slice(0, LIMITS.chatStarterTextMax);
+      if (!text || seen.has(text)) continue;
+      seen.add(text);
+      result.push(text);
+      if (result.length >= LIMITS.chatStarterCountMax) break;
+    }
+    return result;
+  }
+
+  function parseChatStarterSuggestions(content) {
+    let raw = String(content || "").trim();
+    raw = raw.replace(/^```(?:json)?\s*/i, "").replace(/\s*```$/, "").trim();
+    if (!raw) return [];
+    const candidates = [raw];
+    const start = raw.indexOf("[");
+    const end = raw.lastIndexOf("]");
+    if (start !== -1 && end > start) candidates.push(raw.slice(start, end + 1));
+    for (const candidate of candidates) {
+      try {
+        const parsed = JSON.parse(candidate);
+        if (Array.isArray(parsed)) return parsed;
+        if (parsed && Array.isArray(parsed.suggestions)) return parsed.suggestions;
+      } catch (error) {
+        // Try the next candidate.
+      }
+    }
+    return [];
+  }
+
+  function requestChatStarterSuggestions(contextKey) {
+    if (!contextKey || state.activeMode !== "chat" || activeGen) return;
+    if (chatStarterCache.key === contextKey || chatStarterCache.pendingKey) return;
+    if (chatStarterCache.failedKey === contextKey && Date.now() - chatStarterCache.failedAt < 30000) return;
+    const key = modeKey("chat");
+    if (!key) return;
+    chatStarterCache.pendingKey = contextKey;
+    void loadChatStarterSuggestions(contextKey, key);
+  }
+
+  async function loadChatStarterSuggestions(contextKey, key) {
+    try {
+      const response = await fetchWithTimeout(`${API_BASE}/chat/completions`, {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          Authorization: `Bearer ${key}`
+        },
+        body: JSON.stringify({
+          model: state.settings.modelId,
+          messages: [
+            { role: "system", content: PROMPTS.chatStarters.system },
+            { role: "user", content: contextKey + "\n\n请只输出 JSON 字符串数组。" }
+          ],
+          reasoning_effort: "low",
+          stream: false
+        })
+      }, 30000);
+      if (!response.ok) throw await httpError(response);
+      const data = await response.json();
+      const content = data && data.choices && data.choices[0] && data.choices[0].message
+        ? data.choices[0].message.content
+        : "";
+      if (chatStarterCache.pendingKey === contextKey) {
+        chatStarterCache.key = contextKey;
+        chatStarterCache.items = normalizeChatStarterSuggestions(parseChatStarterSuggestions(content));
+        chatStarterCache.failedKey = "";
+        chatStarterCache.failedAt = 0;
+      }
+    } catch (error) {
+      if (chatStarterCache.pendingKey === contextKey) {
+        chatStarterCache.failedKey = contextKey;
+        chatStarterCache.failedAt = Date.now();
+      }
+    } finally {
+      if (chatStarterCache.pendingKey === contextKey) chatStarterCache.pendingKey = "";
+      refreshEmptyChatStarterSuggestions();
+    }
+  }
+
+  function refreshEmptyChatStarterSuggestions() {
+    if (currentView !== "conversation" || state.activeMode !== "chat") return;
+    const conversation = activeConversation();
+    if (conversation && conversation.messages.length) return;
+    renderConversation({});
   }
 
   function memoriesForScope(scope, limit) {
@@ -3489,11 +3612,9 @@
   ui.aboutBackBottom.addEventListener("click", returnToSettings);
 
   ui.messages.addEventListener("click", (event) => {
-    const button = event.target.closest("button");
-    if (!button) return;
-    if (Object.prototype.hasOwnProperty.call(button.dataset, "suggestion")) {
-      sendSuggestion(button.dataset.suggestion);
-    }
+    const button = event.target.closest("[data-suggestion]");
+    if (!button || !button.dataset.suggestion) return;
+    sendSuggestion(button.dataset.suggestion);
   });
 
   ui.quickReplies.addEventListener("click", (event) => {
