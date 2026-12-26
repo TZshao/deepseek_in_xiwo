@@ -15,6 +15,12 @@
   const CONTEXT_LIMIT_CHARS = 600000;
   const PROMPTS = window.XIWO_PROMPTS;
   const LIMITS = PROMPTS.limits;
+  const RECENT_SNIPPET_LIMITS = {
+    conversations: 10,
+    messagesPerConversation: 2,
+    messageChars: 180,
+    totalChars: 4000
+  };
   const DEFAULT_USER_PREFERENCES = String(PROMPTS.defaultUserPreferences || "").trim().slice(0, USER_PREF_MAX_LENGTH);
   const DEFAULT_TUTOR_PROMPT = PROMPTS.defaultTutorPrompt;
   const DEFAULT_CHAT_PROMPT = PROMPTS.defaultChatPrompt;
@@ -113,6 +119,7 @@
     settingsVersion: $("#settingsVersion"),
     userPreferences: $("#userPreferences"),
     savePreferences: $("#savePreferences"),
+    recentSnippetsToggle: $("#recentSnippetsToggle"),
     developerButton: $("#developerButton"),
     easterCount: $("#easterCount"),
     easterCountNum: $("#easterCountNum"),
@@ -286,6 +293,7 @@
       settings: {
         modelId: "deepseek-flash",
         webSearch: true,
+        recentSnippets: true,
         availableModels: FALLBACK_MODEL_IDS.slice(),
         tutorKey: "",
         chatKey: "",
@@ -437,6 +445,7 @@
     const settings = {
       modelId: Object.prototype.hasOwnProperty.call(MODEL_INFO, rawSettings.modelId) ? rawSettings.modelId : "deepseek-flash",
       webSearch: rawSettings.webSearch !== false,
+      recentSnippets: rawSettings.recentSnippets !== false,
       availableModels: rawModels.length ? rawModels : FALLBACK_MODEL_IDS.slice(),
       tutorKey: typeof rawSettings.tutorKey === "string" ? rawSettings.tutorKey : "",
       chatKey: typeof rawSettings.chatKey === "string" ? rawSettings.chatKey : "",
@@ -2315,24 +2324,33 @@
 
   /* ---------- System prompt and API history ---------- */
 
+  // 只有聊天模式的 turnContext 会调用这里；会话不按 tutor/chat 过滤，
+  // 每段只带标题和最近 2 条用户原话，不带 assistant 的回复或结论。
   function buildRecentSnippets(currentId) {
     const others = state.conversations
       .filter((conversation) => conversation.id !== currentId)
-      .filter((conversation) => conversation.messages.some((message) => message.text && message.text.trim()))
+      .filter((conversation) => conversation.messages.some((message) => message.role === "user" && message.text && message.text.trim()))
       .sort((a, b) => b.updatedAt - a.updatedAt)
-      .slice(0, 3);
+      .slice(0, RECENT_SNIPPET_LIMITS.conversations);
     const blocks = [];
     for (const conversation of others) {
       const messages = conversation.messages
-        .filter((message) => message.text && message.text.trim() && message.status !== "error")
-        .slice(-2);
+        .filter((message) => message.role === "user" && message.text && message.text.trim())
+        .slice(-RECENT_SNIPPET_LIMITS.messagesPerConversation);
       if (!messages.length) continue;
-      const text = messages.map((message) => {
-        return `${message.role === "user" ? "她" : "你"}：${shorten(stripMarkdown(message.text), 180)}`;
-      }).join("\n");
+      const text = messages.map((message) => `她：${shorten(stripMarkdown(message.text), RECENT_SNIPPET_LIMITS.messageChars)}`).join("\n");
       blocks.push(`【${conversation.title}】\n${text}`);
     }
-    return blocks.join("\n\n").slice(0, 1600);
+    return blocks.join("\n\n").slice(0, RECENT_SNIPPET_LIMITS.totalChars);
+  }
+
+  // 设置里关掉“带上最近会话”后，连旧轮次里已经快照的片段也不再发出去。
+  function withoutRecentSnippetContext(context) {
+    const intro = PROMPTS.turnContext.snippetIntro;
+    const index = context.lastIndexOf(intro);
+    if (index === -1) return context;
+    const kept = context.slice(0, index).replace(/\s+$/, "");
+    return kept === PROMPTS.turnContext.prefix ? "" : kept;
   }
 
   function memoriesForScope(scope, limit) {
@@ -2379,8 +2397,10 @@
         }
         blocks.push(copy.chatMemoryIntro + memoryBlocks.join("\n\n"));
       }
-      const snippets = buildRecentSnippets(conversation.id);
-      if (snippets) blocks.push(copy.snippetIntro + snippets);
+      if (state.settings.recentSnippets) {
+        const snippets = buildRecentSnippets(conversation.id);
+        if (snippets) blocks.push(copy.snippetIntro + snippets);
+      }
     }
     if (!blocks.length) return "";
     return copy.prefix + "\n" + blocks.join("\n\n");
@@ -2502,6 +2522,7 @@
               context = rest ? contextCopy.prefix + "\n" + rest : "";
             }
           }
+          if (context && conversation.mode === "chat" && !state.settings.recentSnippets) context = withoutRecentSnippetContext(context);
           if (context) result.push({ role: "system", content: context });
           const preference = normalizeUserPreferences(message.userPreferences);
           if (preference) {
@@ -3118,6 +3139,7 @@
 
   function loadUserPreferencesForm() {
     if (ui.userPreferences) ui.userPreferences.value = state.userPreferences || "";
+    if (ui.recentSnippetsToggle) ui.recentSnippetsToggle.checked = state.settings.recentSnippets !== false;
   }
 
   function saveUserPreferences() {
@@ -3663,6 +3685,12 @@
 
   ui.saveParent.addEventListener("click", saveParentChanges);
   ui.savePreferences.addEventListener("click", saveUserPreferences);
+  ui.recentSnippetsToggle.addEventListener("change", () => {
+    state.settings.recentSnippets = ui.recentSnippetsToggle.checked;
+    scheduleSave(true);
+    showToast(state.settings.recentSnippets ? "聊天时会带上最近会话" : "已关闭最近会话");
+    announce(state.settings.recentSnippets ? "已开启最近会话" : "已关闭最近会话");
+  });
 
   ui.webSearchToggle.addEventListener("change", () => {
     // The value is persisted together with the rest of the parent settings.

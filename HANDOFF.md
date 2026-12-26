@@ -18,7 +18,7 @@
 - KaTeX：行内 `$...$`、块级 `$$...$$`，本地 `vendor/katex`。
 - 记忆按 `scope: tutor|chat` 隔离；没有后台记忆子模型。主模型在需要时输出隐藏 `<xiwo-meta>`（title/add/update/delete/followups），前端剥离、校验后写库；聊天记录里看不到这些块。
 - 标题和快捷追问也由同一个主模型 `<xiwo-meta>` 给出。`followups` 可选、最多 3 条、每条最多 18 字（与 `prompts.js` 的 `LIMITS` 共用同一组限制），按本轮 assistant 持久化；`renderQuickReplies` 在辅导（引导/答题）和聊天都显示，没有就不显示。不再有写死的“再提示一下 / 给我参考答案”按钮；点击 `[data-followup]` 原文通过 `sendSuggestion` 当用户消息发出。
-- 缓存友好布局：开头 system 静态（固定规则 + 模式规则 + 家长提示词）；当前日期→每轮 `latest_reminder`；长期记忆 / 最近会话片段 / 待命名→每条 user 消息前的动态 system 消息，存到该 user 消息的隐藏 `turnContext`，旧轮次原样回传。`buildApiMessages` 里会把旧轮次的「待命名」去掉（仅一次）。
+- 缓存友好布局：开头 system 静态（固定规则 + 模式规则 + 家长提示词）；当前日期→每轮 `latest_reminder`；长期记忆 / 最近会话片段 / 待命名→每条 user 消息前的动态 system 消息，存到该 user 消息的隐藏 `turnContext`，旧轮次原样回传。`buildApiMessages` 里会把旧轮次的「待命名」去掉（仅一次）。最近会话片段只有聊天模式会调用 `buildRecentSnippets`，不按 tutor/chat 过滤其他会话；取最近 10 个其他会话，每段只带会话标题和最近 2 条用户原话（每条 180 字，总 4000 字），不带 assistant 回复或结论。普通设置页 `#recentSnippetsToggle` / `settings.recentSnippets` 默认 true；关闭后新快照不带片段，`withoutRecentSnippetContext` 还会在 `buildApiMessages` 中剔除旧快照里的片段块。
   - 不要再把记忆、日期、会话片段或待命名塞回开头 system；会重新破坏 DeepSeek 前缀缓存。
 - 上下文容量：`CONTEXT_WARN_CHARS = 500000`、`CONTEXT_LIMIT_CHARS = 600000`，按 `JSON.stringify(buildRequestBody(conversation).messages).length` 算（包含 system/偏好/reminder/附件）。`updateContextCapacityUI` 在 50 万显示 `#contextNotice` 黄条“上下文容量即将耗尽”，60 万设 `contextFull`，禁用输入框/附件/切换按钮/发送并把占位改为“上下文已满，请开新对话”。`trimApiMessagesToBudget` 已删除：**不裁剪历史、不截断模型输出、不做摘要压缩**。`submitComposer` 在中断当前生成和写入状态前，先给拟发送的消息算 `contextUsageForConversation(prospectiveConversation)`，>60 万直接拦截并 toast；流式过程中绝不因满额中断。切会话/新对话/刷新都会重新计算并恢复输入状态。渲染顺序须先 `updateContextCapacityUI` 再 `renderQuickReplies`，因为满额时快捷追问要隐藏。
 - `userPreferences` 是用户级提示词：独立 `role: "user"`、`name: "xiwo_preferences"` 消息，按每条用户消息的隐藏快照 `message.userPreferences` 生成，每轮都放在该轮 `latest_reminder` / 用户原话之前；清空时有一条 `name` 相同的清空消息。它**不在 `buildSystemPrompt` 里**，不要强行改成 system 或合并进用户原话。历史不裁剪，所以不需要旧轮次裁剪逻辑。
@@ -64,8 +64,9 @@
 - 云端服务是 Python 标准库，`/xiwo/report` 只收元数据（128KB、80 events 上限），管理 API 必须 Bearer admin token（`XIWO_ADMIN_TOKEN`）；可选 `XIWO_REPORT_TOKEN` 与构建参数 `-PxiwoReportToken=...` 对齐。不要把管理口令写进 APK 或仓库。
 - 已验证（本机，无测试文件）：`node --check` Web JS；Python `py_compile`；`gradlew :app:assembleRelease :app:lintRelease`（0 error；只剩 v26 资源目录和 API33 back 属性两条无害 lint warning）；`apksigner verify` v2 签名通过；APK 内 `web/*` 与源码 SHA-256 一致；`publish_web.py` 生成并签名 v1、`verify_manifest.mjs` 通过；本地试起 `xiwo_cloud.py` 后 manifest/bundle 200、同批重复上报首次 accepted=2 第二次 duplicates=2、`summary` requests=1 / tokens=1200 / cache_rate=0.8 / logs=1、无口令 401、CORS OPTIONS 204；Chrome headless 实际页面发三轮（带偏好→改偏好→清空）确认 system 前缀不变、旧消息前缀不变、`user:xiwo_preferences → latest_reminder → user` 顺序、实际 user 原话不含偏好、清空消息落盘；DeepSeek API 的 OPTIONS 预检对 `https://appassets.androidplatform.net` 返回允许 origin。**没有写自动化测试**（按工作区约束）。
 - 1.0.1 追加核查：Chrome headless 验证首次保存必须先设家长密码、错误密码拒绝、正确密码解锁、改密后旧密码失效、留空保存保持原密码、刷新后仍生效；偏好说明只保留“可自定义全局回复风格与常用习惯”一句。Web 清单已发布到 v2（1.0.1 内置 Web 版本为 2）。
-- **随后（未编译、未发版）**的提示词/默认偏好改动已用无头浏览器核查：默认偏好注入为独立 `user:xiwo_preferences` 消息；system 无沉稳/口语/简短/人设类要求；默认聊天提示词含角色扮演警戒且缩到 71 字；改空偏好后重新加载仍为空，旧消息前缀与 system 不变。当前工作区代码尚未重新构建 APK、未重新发布 Web bundle（清单 v2 与 APK 1.0.1 仍是上一版内容）。
-- **随后上下文容量与 AI 快捷追问改动（未编译、未发版）**已用无头浏览器核查：约 52 万字符时显示“上下文容量即将耗尽”但输入仍可用，发送的请求仍包含最早那条约 52 万字用户消息（未裁剪）；辅导与聊天均能显示模型 `followups` 并点击原文发送，followups 刷新后仍在；约 62 万字符时输入/附件/发送禁用、快捷追问隐藏，提交被拦截并 toast，点“新对话”后输入恢复。`trimApiMessagesToBudget` 已不存在。
+- **早前一轮（1.0.2 之前）**的提示词/默认偏好改动曾用无头浏览器核查：默认偏好注入为独立 `user:xiwo_preferences` 消息；改空偏好后重新加载仍为空，旧消息前缀与 system 不变。该批文案后来已继续调整，以 `prompts.js` 当前内容为准。
+- **上下文容量与 AI 快捷追问改动（1.0.2 之前）**已用无头浏览器核查：约 52 万字符时显示“上下文容量即将耗尽”但输入仍可用，发送的请求仍包含最早那条约 52 万字用户消息（未裁剪）；辅导与聊天均能显示模型 `followups` 并点击原文发送，followups 刷新后仍在；约 62 万字符时输入/附件/发送禁用、快捷追问隐藏，提交被拦截并 toast，点“新对话”后输入恢复。`trimApiMessagesToBudget` 已不存在。
+- 1.0.2（versionCode 3，内置 Web 版本 3）已用 `gradlew :app:assembleRelease --offline` 构建成功，`apksigner verify` 通过（v2），APK 内 69 个 `web/*` 与源码 SHA-256 一致。未发布新的云端 Web bundle。
 - 未验证：**W2 真机 WebView 内核、相机/SAF 文件选择回调、真实 DeepSeek 流式聊天、真机云端更新从下载到下次启动回滚、线上 29911 与云端服务的实际部署**。这些不能从本机构建/headless 结果推断为已通过。
 
 ## 约束 / 不要重新引入的坑
