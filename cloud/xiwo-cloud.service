@@ -1,0 +1,17 @@
+[Unit]
+Description=DeepSeek Learn cloud receiver and update service
+After=network.target
+
+[Service]
+Type=simple
+WorkingDirectory=/home/dshrelay/xiwo-cloud
+EnvironmentFile=/home/dshrelay/xiwo-cloud/xiwo.env
+ExecStart=/usr/bin/python3 /home/dshrelay/xiwo-cloud/xiwo_cloud.py serve --host 0.0.0.0 --port 29911 --data /home/dshrelay/xiwo-cloud/data --public /home/dshrelay/xiwo-cloud/public
+Restart=always
+RestartSec=3
+NoNewPrivileges=true
+PrivateTmp=true
+UMask=0077
+
+[Install]
+WantedBy=default.target

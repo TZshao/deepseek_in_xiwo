@@ -66,9 +66,9 @@ xiwo-web-bundle-v1
 
 - 如果只改 HTML/CSS/JS/KaTeX，不需要发 APK：上传新的 manifest/zip 后，客户端下次启动后台检查，再下一次冷启动使用新包。实际上更新成功后 App 本次仍显示旧页，**下一次冷启动**加载并验收新包；这样不会在正在对话时强行重载。
 - 坏包（验签失败、哈希不符、不完整等）会被拒绝并保留旧版本；若包能装上但页面启动失败（20 秒无 `webReady` 或主帧加载错误），客户端自动回滚并把版本记入 `badVersion`，必须发布更高版本修复，不能重用同一个版本号。
-- APK 内置 `web/` 版本由 `android` 的 `-PxiwoBundledWebVersion=N` 标记；APK 里内置了更新的 Web 时要递增，避免被旧云端包“降级”或版本比较错乱。当前 1.0.3 构建对应 4。
+- APK 内置 `web/` 版本由 `android` 的 `-PxiwoBundledWebVersion=N` 标记；APK 里内置了更新的 Web 时要递增，避免被旧云端包“降级”或版本比较错乱。当前 1.0.4 构建对应 8。
 
-## 启动服务
+## 启动服务（本地开发）
 
 ```powershell
 $env:XIWO_ADMIN_TOKEN = "<一个足够长的随机管理口令>"
@@ -78,10 +78,22 @@ python cloud\xiwo_cloud.py serve --host 127.0.0.1 --port 8787 `
   --data cloud\data --public cloud\public
 ```
 
-- 默认只绑定 `127.0.0.1:8787`，部署时前面放 HTTPS 反向代理。不要再把无 TLS 的 8787 直接暴露公网。
+- 本地默认只绑定 `127.0.0.1:8787`；正式放到公网时应做 HTTPS 反向代理。不要再把无 TLS 的 8787 长期暴露公网。
 - 也可以给 `serve` 传 `--admin-token` / `--report-token`。管理口令必填，未提供会拒绝启动；上报 token 可选。
 - 健康检查：`GET /healthz` → `{"ok":true}`。服务不打印访问路径/请求体（避免管理 token/上报细节进日志）。
 - SQLite 在 `cloud/data/xiwo.sqlite3`（WAL 模式）。备份时一并保留 `-wal`/`-shm` 或先停服务再拷。`cloud/data` 已忽略，不提交。
+
+### 当前线上部署：29911（2026-12-27）
+
+- **2026-12-27 晚测试记录：** 为测试 1.0.3 / 1.0.4 曾停掉 `xiwo-cloud.service`，29911 临时由 user unit `xiwo-apk-download.service` 的 `python3 -m http.server` 提供 `/home/dshrelay/xiwo-download/` 里的 APK 下载页。测试后已 `stop xiwo-apk-download.service` 并 `start xiwo-cloud.service`；当前 `/healthz` 200、manifest version=9、`/` 与 APK 文件 404。`~/xiwo-download/` 的测试文件还在但不再被服务。
+- **入口：** `http://114.116.250.240:29911`。`dshrelay` 用户的 systemd user service **`xiwo-cloud.service`** 直接监听 `0.0.0.0:29911`，没有 nginx 或 TLS；这是按用户指定的 IP + 端口直连。服务单元副本在 [`cloud/xiwo-cloud.service`](xiwo-cloud.service)。
+- **服务器文件：** `/home/dshrelay/xiwo-cloud/` 内有 `xiwo_cloud.py`、`admin.html`、`public/update/`、`data/xiwo.sqlite3`、`xiwo.env`（600）。`loginctl enable-linger dshrelay` 已开启，服务 enabled，重启可自启。
+- **管理页：** <http://114.116.250.240:29911/xiwo/admin/>。管理口令在部署时随机生成，保存在本机 `cloud/admin-token.txt`（已加入 `.gitignore`，权限仅当前用户）和服务器 `~/xiwo-cloud/xiwo.env` 的 `XIWO_ADMIN_TOKEN`。不要外传或写进文档/命令。
+- **上报：** `POST /xiwo/report`，CORS 默认 `*`。当前没有设置 `XIWO_REPORT_TOKEN`（Android 的 `xiwoReportToken` 也为空）；DeepSeek Learn 网页端、安卓端都直接发到这里。
+- **旧下载页：** 平时 29911 不提供 APK 下载页：`/` 与 APK 文件是 404（`/home/dshrelay/xiwo-download/` 的临时测试文件已停止服务）。
+- **更新包：** 2026-12-27 已发布带签名的 Web bundle **v9**（1,034,110 字节，SHA-256 `3b3e199301076028690c3f4f9bd245b54874824b3c3962f4e1e6af0e48fb83a7`），`manifest.json` 的 version=9、minAppVersionCode=1；已从公网下载并通过 `cloud/verify_manifest.mjs` 的签名/大小/SHA 校验。已装且 active <9 的安卓客户端下次冷启动检查，再下一次冷启动启用。
+- **健康/管理校验：** `GET /healthz` 返回 `{"ok":true}`；无口令的管理 API 返回 401；带 `Authorization: Bearer <管理口令>` 的 `GET /xiwo/admin/api/summary?days=7` 返回汇总。
+- **注意：** HTTP 明文下管理口令和日志元数据可被链路监听；不要在不可信网络里打开管理页。以后如有 HTTPS 入口，建议再切换并关闭 29911 明文。
 
 ### nginx 反代示例
 
@@ -100,7 +112,7 @@ location /xiwo/ {
 
 服务自己会给 manifest 加 `Cache-Control: no-store`、bundle 加 immutable 缓存；如前端还有 CDN，记得不要缓存 `/xiwo/update/manifest.json`、`/xiwo/admin/`、`/xiwo/report`。
 
-安卓构建把云端根指到 nginx 暴露的 HTTPS 前缀：
+安卓云端根当前已写死在 [`android/app/build.gradle`](../android/app/build.gradle)：`http://114.116.250.240:29911/xiwo`（不再支持 `-PxiwoCloudBaseUrl`）。改地址要同时改这个常量、`res/xml/network_security_config.xml` 和文档。若以后改为 HTTPS 反向代理，可按下面的旧示例手动扩展构建脚本：
 
 ```powershell
 cd android
@@ -108,7 +120,7 @@ cd android
   -PxiwoReportToken=<与服务端 XIWO_REPORT_TOKEN 相同>
 ```
 
-不配置则默认 `http://114.116.250.240:29911/xiwo`。目前线上 29911 是旧 HTTP 试用站，当前环境无法验证它已经上线此后台；如果它离线/没有该路径，App 和网页的更新/上报会按设计静默忽略，不影响本地资源加载和 DeepSeek 对话。上线时还要把 `cloud/public/update/` 发布到该路径或按上面反代。
+当前 29911 云端已经上线；App 和网页的更新/上报走同一条 base。服务器不可达时仍按原设计静默重试，不影响对话。
 
 ## 路由与协议
 
@@ -123,7 +135,7 @@ cd android
 | GET | `/xiwo/admin/api/logs?days=7&level=error&limit=100` | 日志（Bearer） |
 | GET | `/xiwo/admin/api/usage?days=7&limit=100` | 用量明细（Bearer） |
 
-管理页：<http://127.0.0.1:8787/xiwo/admin/>。输入管理口令后看总请求、总 tokens、前缀缓存命中率、失败请求、按模型/按天、日志和用量明细；口令只存该浏览器 `sessionStorage`，请求用 `Authorization: Bearer`。管理 API 无有效口令返回 401。
+管理页（本地开发）：<http://127.0.0.1:8787/xiwo/admin/>；当前线上：<http://114.116.250.240:29911/xiwo/admin/>。输入管理口令后看总请求、总 tokens、前缀缓存命中率、失败请求、按模型/按天、日志和用量明细；口令只存该浏览器 `sessionStorage`，请求用 `Authorization: Bearer`。管理 API 无有效口令返回 401。
 
 上报 body 上限 **128KB**，最多 **80** 个 events；字段简要：
 
@@ -170,4 +182,4 @@ python cloud\xiwo_cloud.py summary --db cloud\data\xiwo.sqlite3 --days 7
 python -m py_compile cloud\xiwo_cloud.py cloud\publish_web.py
 ```
 
-云端服务完全是独立目录，不修改主 Web 的部署；是否把 `/xiwo/` 路由加到线上 nginx 属于上线步骤，需既有的服务器权限。当前没有把 29911 的 nginx 配置/服务器操作硬编码进代码。
+云端服务已经完全独立部署在 29911；旧 29911 APK 下载页已删除，现有 nginx 443 的手机远控入口未被改动。

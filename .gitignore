@@ -1,5 +1,6 @@
 # Local secrets and private signing material
 cloud/keys/*-private.pem
+cloud/admin-token.txt
 android/keystore/keystore.properties
 android/keystore/*.p12
 android/keystore/*.jks

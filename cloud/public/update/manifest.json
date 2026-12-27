@@ -1,10 +1,10 @@
 {
   "schema": 1,
-  "version": 2,
-  "bundleUrl": "bundles/xiwo-web-2.zip",
-  "sha256": "592f4141543d47c7266731a8e409e5a3652b4c57e36eab84236615f4f1846ad6",
-  "size": 1020309,
+  "version": 9,
+  "bundleUrl": "bundles/xiwo-web-9.zip",
+  "sha256": "3b3e199301076028690c3f4f9bd245b54874824b3c3962f4e1e6af0e48fb83a7",
+  "size": 1034110,
   "minAppVersionCode": 1,
-  "publishedAt": "2026-12-25T17:56:12Z",
-  "signature": "NJf8+qebsVplYXZbUeeHIX/SMKvGZoAaNpkCBIso7+jHjU3zS+lP/nySiI/EEdEerPWEhzjvW8hvSNpWrFbHeEXG0WkdzKA/4nKNQhBDrL5cIaQxzdjhinPOk84B87OVGikTJudRZ6C/HVlfOl3zVw++5SGR5tQ7B+4fsdK7jt6PxTA269sKwI8iUVz6Q1qrZE4KF+OlTsyjzLe609UR2yuRuBvQhfM4jpSmHF46ihcjg8YVHhZuCvVZ/OP5MknJ79Blm5MsEaCNGCZf4gApoCSejFPKp7hzBMTi5ND10R8GxcvaRInhDh82pJ3k4wUA8oARDIMcppgtjrlUWMuqFI9cLg3ule6b5wVDGZMXRHR/frdBlbO+VHiD9QzwWSRmLkRXakkFB6a/WK75K6z7yem9cM+mQIAMDtyEsOaqdVpQCnvClJzkhgtOEPFI6m+/3r8yafb8uolYUGKssbOO7oS+8P8xWAr9fdXlOkooblDvmSF3nET+OdjlsmjsQxFA"
+  "publishedAt": "2026-12-27T10:45:50Z",
+  "signature": "C7ZmQeiIZMDnE0tmg+tG0QBFHms1+EijyEzF1Hfexl/T5taAd2KtNtql7NVBm23jZNo7WByf+Czhta3soIGr0j4yebsaTBwJKkXS6pkyGN79dZIQybhQWcPPrZTFBiUkWh3K5dDj2z3pMEszWV+4tNzqLrb2+6PVup+S/3obExCZExvHymTOJm/j1UY20rfAZn8vJT/9b6h1AjSZ4WGyFQZJcD73yq5cA5uR9JYU8/9qLkwsYGivJgisfpFM2QVIA/9U4rMHhyXICR7gqoCqdU6NlYUt4JF/0PioCqbvQGh1jv5SWgangcmkOnTOWO+YYh715pnJaiHG0sYTeWdo7BQ1iRZ+CvKFU1S0073765OVLoxJtQfMeuGA372rGqyVQGFCMzyW5yDSHyDC8RiXGbvZbZArW0n8OOwPVnzSwBom+J8nJM73f7UGKzptpSxsEbUOAJaOiljUoQcukmUS5ZtLtOVdOHCmFJQXotzyp4PrwolH38tS9g5R4j3VybUd"
 }

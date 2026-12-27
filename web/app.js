@@ -9,6 +9,7 @@
   ) ? "App" : "Web";
   const APP_VERSION = "0.2.1";
   const USER_PREF_NAME = "xiwo_preferences";
+  const TURN_CONTEXT_NAME = "xiwo_turn_context";
   const USER_PREF_MAX_LENGTH = 600;
   const PARENT_PASSWORD_PATTERN = /^[A-Za-z0-9]{4,64}$/;
   const CONTEXT_WARN_CHARS = 500000;
@@ -110,6 +111,11 @@
     chatPrompt: $("#chatPrompt"),
     systemPromptPreview: $("#systemPromptPreview"),
     saveParent: $("#saveParent"),
+    balanceCard: $("#balanceCard"),
+    balanceAmount: $("#balanceAmount"),
+    balanceDetail: $("#balanceDetail"),
+    queryBalance: $("#queryBalance"),
+    queryBalanceLabel: $("#queryBalanceLabel"),
     openMemory: $("#openMemory"),
     openAbout: $("#openAbout"),
     aboutBack: $("#aboutBack"),
@@ -129,6 +135,28 @@
     memoryDialogClose: $("#memoryDialogClose"),
     memoryList: $("#memoryList"),
     emptyMemory: $("#emptyMemory"),
+    openArchive: $("#openArchive"),
+    archiveCount: $("#archiveCount"),
+    archiveDialog: $("#archiveDialog"),
+    archiveDialogTitle: $("#archiveDialogTitle"),
+    archiveDialogClose: $("#archiveDialogClose"),
+    archiveList: $("#archiveList"),
+    emptyArchive: $("#emptyArchive"),
+    conversationActionsDialog: $("#conversationActionsDialog"),
+    conversationActionsClose: $("#conversationActionsClose"),
+    conversationActionsName: $("#conversationActionsName"),
+    conversationRenameDialog: $("#conversationRenameDialog"),
+    conversationRenameForm: $("#conversationRenameForm"),
+    conversationRenameClose: $("#conversationRenameClose"),
+    conversationRenameInput: $("#conversationRenameInput"),
+    conversationRenameCount: $("#conversationRenameCount"),
+    conversationRenameError: $("#conversationRenameError"),
+    conversationRenameCancel: $("#conversationRenameCancel"),
+    conversationDeleteDialog: $("#conversationDeleteDialog"),
+    conversationDeleteClose: $("#conversationDeleteClose"),
+    conversationDeleteText: $("#conversationDeleteText"),
+    conversationDeleteCancel: $("#conversationDeleteCancel"),
+    conversationDeleteConfirm: $("#conversationDeleteConfirm"),
     toast: $("#toast"),
     liveRegion: $("#liveRegion")
   };
@@ -154,6 +182,12 @@
   let settingsScrollPos = 0;
   let saveFailureShown = false;
   let chatStarterCache = { key: "", items: [], pendingKey: "", failedKey: "", failedAt: 0 };
+  let balanceRequestId = 0;
+  let balanceLoading = false;
+  let balanceShownForKey = "";
+  let conversationActionId = "";
+  let conversationRenameId = "";
+  let conversationDeleteId = "";
 
   /* ---------- General helpers ---------- */
 
@@ -403,6 +437,7 @@
       mode: conversation.mode,
       title: String(conversation.title || "新对话"),
       needsTitle: Boolean(conversation.needsTitle),
+      archived: conversation.archived === true,
       effort,
       tutorStyle,
       createdAt,
@@ -461,7 +496,7 @@
     const activeMode = raw.activeMode === "chat" ? "chat" : "tutor";
     const activeIds = { tutor: null, chat: null };
     for (const mode of ["tutor", "chat"]) {
-      const candidates = conversations.filter((conversation) => conversation.mode === mode);
+      const candidates = conversations.filter((conversation) => conversation.mode === mode && !conversation.archived);
       const rawIds = raw.activeIds && typeof raw.activeIds === "object" ? raw.activeIds : {};
       if (Object.prototype.hasOwnProperty.call(rawIds, mode)) {
         const candidate = rawIds[mode];
@@ -609,11 +644,41 @@
     function isSpecial(line) {
       return /^```/.test(line.trim()) ||
         /^\s*\$\$/.test(line) ||
+        /^\s*\\\[/.test(line) ||
         /^#{1,6}\s+/.test(line.trim()) ||
         /^\s*[-*+]\s+/.test(line) ||
         /^\s*\d+[.)]\s+/.test(line) ||
         /^\s*>\s?/.test(line) ||
         /^\s*(?:---+|\*\*\*+|___+)\s*$/.test(line);
+    }
+
+    function consumeMathBlock(startIndex, opening, closing) {
+      const trimmed = lines[startIndex].trim();
+      const afterOpening = trimmed.slice(opening.length);
+      const mathLines = [];
+      let trailing = "";
+      let cursor = startIndex;
+      const sameLineClose = afterOpening.indexOf(closing);
+      if (sameLineClose !== -1) {
+        mathLines.push(afterOpening.slice(0, sameLineClose));
+        trailing = afterOpening.slice(sameLineClose + closing.length).trim();
+        return { closed: true, mathLines, trailing, nextIndex: cursor + 1 };
+      }
+      if (afterOpening.trim()) mathLines.push(afterOpening);
+      cursor += 1;
+      while (cursor < lines.length) {
+        const candidate = lines[cursor];
+        const closePosition = candidate.indexOf(closing);
+        if (closePosition !== -1) {
+          const beforeClose = candidate.slice(0, closePosition);
+          if (beforeClose.trim()) mathLines.push(beforeClose);
+          trailing = candidate.slice(closePosition + closing.length).trim();
+          return { closed: true, mathLines, trailing, nextIndex: cursor + 1 };
+        }
+        mathLines.push(candidate);
+        cursor += 1;
+      }
+      return { closed: false, mathLines, trailing: "", nextIndex: cursor };
     }
 
     while (index < lines.length) {
@@ -635,41 +700,16 @@
         continue;
       }
 
-      if (/^\s*\$\$/.test(line)) {
-        const trimmed = line.trim();
-        const afterOpening = trimmed.slice(2);
-        const sameLineClose = afterOpening.indexOf("$$");
-        let closed = false;
-        let trailing = "";
-        const mathLines = [];
-        if (sameLineClose !== -1) {
-          mathLines.push(afterOpening.slice(0, sameLineClose));
-          trailing = afterOpening.slice(sameLineClose + 2).trim();
-          index += 1;
-          closed = true;
+      const displayMathOpening = /^\s*\$\$/.test(line) ? "$$" : (/^\s*\\\[/.test(line) ? "\\[" : "");
+      if (displayMathOpening) {
+        const displayMathClosing = displayMathOpening === "$$" ? "$$" : "\\]";
+        const block = consumeMathBlock(index, displayMathOpening, displayMathClosing);
+        index = block.nextIndex;
+        if (block.closed) {
+          blocks.push(`<div class="math-block">${escapeHtml("$$" + block.mathLines.join("\n") + "$$")}</div>`);
+          if (block.trailing) blocks.push(`<p>${formatInlineMarkdown(block.trailing)}</p>`);
         } else {
-          if (afterOpening.trim()) mathLines.push(afterOpening);
-          index += 1;
-          while (index < lines.length) {
-            const candidate = lines[index];
-            const closePosition = candidate.indexOf("$$");
-            if (closePosition !== -1) {
-              const beforeClose = candidate.slice(0, closePosition);
-              if (beforeClose.trim()) mathLines.push(beforeClose);
-              trailing = candidate.slice(closePosition + 2).trim();
-              index += 1;
-              closed = true;
-              break;
-            }
-            mathLines.push(candidate);
-            index += 1;
-          }
-        }
-        if (closed) {
-          blocks.push(`<div class="math-block">${escapeHtml("$$" + mathLines.join("\n") + "$$")}</div>`);
-          if (trailing) blocks.push(`<p>${formatInlineMarkdown(trailing)}</p>`);
-        } else {
-          blocks.push(`<p>${plainLines("$$" + "\n" + mathLines.join("\n"))}</p>`);
+          blocks.push(`<p>${plainLines(displayMathOpening + "\n" + block.mathLines.join("\n"))}</p>`);
         }
         continue;
       }
@@ -737,7 +777,9 @@
       window.renderMathInElement(root, {
         delimiters: [
           { left: "$$", right: "$$", display: true },
-          { left: "$", right: "$", display: false }
+          { left: "\\[", right: "\\]", display: true },
+          { left: "$", right: "$", display: false },
+          { left: "\\(", right: "\\)", display: false }
         ],
         throwOnError: false,
         strict: false,
@@ -890,7 +932,13 @@
 
   function sortedConversations(mode) {
     return state.conversations
-      .filter((conversation) => conversation.mode === mode)
+      .filter((conversation) => conversation.mode === mode && !conversation.archived)
+      .sort((a, b) => b.updatedAt - a.updatedAt);
+  }
+
+  function archivedConversations(mode) {
+    return state.conversations
+      .filter((conversation) => conversation.mode === mode && conversation.archived)
       .sort((a, b) => b.updatedAt - a.updatedAt);
   }
 
@@ -948,14 +996,24 @@
     } else {
       ui.conversationList.innerHTML = list.map((conversation) => {
         const isActive = conversation.id === activeId;
+        const title = conversation.title || "新对话";
         return (
+          `<div class="convo-row${isActive ? " is-active" : ""}" role="presentation">` +
           `<button type="button" class="convo${isActive ? " is-active" : ""}" data-conversation-id="${escapeHtml(conversation.id)}" role="tab" aria-selected="${isActive}" tabindex="${isActive ? 0 : -1}">` +
-          `<span class="convo__title">${escapeHtml(conversation.title || "新对话")}</span>` +
+          `<span class="convo__title">${escapeHtml(title)}</span>` +
           `<span class="convo__time">${escapeHtml(formatTime(conversation.updatedAt))}</span>` +
-          `</button>`
+          `</button>` +
+          `<button type="button" class="convo-more" data-conversation-menu="${escapeHtml(conversation.id)}" aria-label="管理对话：${escapeHtml(shorten(title, 24))}" aria-haspopup="dialog" title="更多操作">` +
+          `<svg class="icon" aria-hidden="true"><use href="#i-more"></use></svg>` +
+          `</button>` +
+          `</div>`
         );
       }).join("");
     }
+
+    const archivedCount = archivedConversations(state.activeMode).length;
+    ui.openArchive.hidden = archivedCount === 0;
+    ui.archiveCount.textContent = String(archivedCount);
 
     if (animateList && typeof ui.conversationList.animate === "function") {
       ui.conversationList.animate(
@@ -966,6 +1024,196 @@
         { duration: 200, easing: "cubic-bezier(0.2, 0.7, 0.2, 1)" }
       );
     }
+  }
+
+  /* ---------- Conversation management ---------- */
+
+  function openModalDialog(dialog) {
+    if (typeof dialog.showModal === "function") {
+      if (!dialog.open) dialog.showModal();
+    } else {
+      dialog.setAttribute("open", "");
+    }
+  }
+
+  function closeModalDialog(dialog) {
+    if (typeof dialog.close === "function") {
+      if (dialog.open) dialog.close();
+    } else {
+      dialog.removeAttribute("open");
+    }
+  }
+
+  function openConversationActions(id) {
+    const conversation = conversationById(id);
+    if (!conversation) return;
+    conversationActionId = id;
+    ui.conversationActionsName.textContent = conversation.title || "新对话";
+    openModalDialog(ui.conversationActionsDialog);
+  }
+
+  function closeConversationActions() {
+    closeModalDialog(ui.conversationActionsDialog);
+  }
+
+  function archiveConversation(id) {
+    const conversation = conversationById(id);
+    if (!conversation || conversation.archived) return;
+    const mode = conversation.mode;
+    const wasActive = state.activeIds[mode] === id;
+    if (activeGen && activeGen.conversationId === id) interruptActiveGeneration();
+    conversation.archived = true;
+    if (wasActive) {
+      const remaining = sortedConversations(mode);
+      state.activeIds[mode] = remaining.length ? remaining[0].id : null;
+      if (!remaining.length) draftControls = { effort: "high", tutorStyle: "guide" };
+      clearPendingAttachments();
+      resetComposerInput();
+    }
+    renderSidebar(false);
+    if (wasActive && state.activeMode === mode && currentView === "conversation") {
+      renderConversation({ forceScroll: true });
+      updateSendButton();
+    }
+    scheduleSave(true);
+    showToast("已归档，可在“已归档”中查看");
+    announce("对话已归档");
+  }
+
+  function restoreConversation(id) {
+    const conversation = conversationById(id);
+    if (!conversation || !conversation.archived) return;
+    conversation.archived = false;
+    renderSidebar(false);
+    if (ui.archiveDialog.open) {
+      if (archivedConversations(state.activeMode).length) renderArchiveDialog();
+      else closeArchiveDialog();
+    }
+    scheduleSave(true);
+    showToast("已恢复到对话列表");
+    announce("对话已恢复");
+  }
+
+  function deleteConversation(id) {
+    const conversation = conversationById(id);
+    if (!conversation) return;
+    const mode = conversation.mode;
+    const wasActive = state.activeIds[mode] === id;
+    if (activeGen && activeGen.conversationId === id) interruptActiveGeneration();
+    state.conversations = state.conversations.filter((item) => item.id !== id);
+    if (wasActive) {
+      const remaining = sortedConversations(mode);
+      state.activeIds[mode] = remaining.length ? remaining[0].id : null;
+      if (!remaining.length) draftControls = { effort: "high", tutorStyle: "guide" };
+      clearPendingAttachments();
+      resetComposerInput();
+    }
+    renderSidebar(false);
+    if (ui.archiveDialog.open) {
+      if (archivedConversations(state.activeMode).length) renderArchiveDialog();
+      else closeArchiveDialog();
+    }
+    if (wasActive && state.activeMode === mode && currentView === "conversation") {
+      renderConversation({ forceScroll: true });
+      updateSendButton();
+    }
+    scheduleSave(true);
+    showToast("已删除对话");
+    announce("对话已删除");
+  }
+
+  function renderArchiveDialog() {
+    const archived = archivedConversations(state.activeMode);
+    ui.archiveDialogTitle.textContent = state.activeMode === "chat" ? "已归档 · 聊天" : "已归档 · 辅导";
+    ui.archiveList.innerHTML = archived.map((conversation) => (
+      `<div class="archive-row" data-archive-id="${escapeHtml(conversation.id)}">` +
+      `<div class="archive-row__copy">` +
+      `<span class="archive-row__title">${escapeHtml(conversation.title || "新对话")}</span>` +
+      `<span class="archive-row__meta">${escapeHtml(formatTime(conversation.updatedAt))}</span>` +
+      `</div>` +
+      `<button type="button" class="text-button archive-restore" data-archive-action="restore">恢复</button>` +
+      `<button type="button" class="text-button archive-delete" data-archive-action="delete">删除</button>` +
+      `</div>`
+    )).join("");
+    ui.archiveList.hidden = archived.length === 0;
+    ui.emptyArchive.hidden = archived.length > 0;
+  }
+
+  function openArchiveDialog() {
+    if (!archivedConversations(state.activeMode).length) return;
+    renderArchiveDialog();
+    openModalDialog(ui.archiveDialog);
+  }
+
+  function closeArchiveDialog() {
+    closeModalDialog(ui.archiveDialog);
+  }
+
+  function updateRenameCount() {
+    ui.conversationRenameCount.textContent = `${ui.conversationRenameInput.value.length}/${LIMITS.titleTextMax}`;
+  }
+
+  function openRenameDialog(id) {
+    const conversation = conversationById(id);
+    if (!conversation) return;
+    conversationRenameId = id;
+    ui.conversationRenameInput.value = conversation.title || "";
+    ui.conversationRenameError.hidden = true;
+    updateRenameCount();
+    openModalDialog(ui.conversationRenameDialog);
+    ui.conversationRenameInput.focus();
+    ui.conversationRenameInput.select();
+  }
+
+  function closeRenameDialog() {
+    closeModalDialog(ui.conversationRenameDialog);
+  }
+
+  function submitRenameDialog() {
+    const conversation = conversationById(conversationRenameId);
+    if (!conversation) {
+      closeRenameDialog();
+      return;
+    }
+    const value = ui.conversationRenameInput.value.replace(/\s+/g, " ").trim().slice(0, LIMITS.titleTextMax);
+    if (!value) {
+      ui.conversationRenameError.textContent = "请输入对话名称。";
+      ui.conversationRenameError.hidden = false;
+      ui.conversationRenameInput.focus();
+      return;
+    }
+    if (value === conversation.title) {
+      closeRenameDialog();
+      return;
+    }
+    conversation.title = value;
+    conversation.needsTitle = false;
+    closeRenameDialog();
+    renderSidebar(false);
+    if (state.activeMode === conversation.mode && state.activeIds[conversation.mode] === conversation.id && currentView === "conversation") {
+      ui.conversationTitle.textContent = value;
+    }
+    scheduleSave(true);
+    showToast("已重命名");
+    announce("对话已重命名");
+  }
+
+  function openDeleteDialog(id) {
+    const conversation = conversationById(id);
+    if (!conversation) return;
+    conversationDeleteId = id;
+    ui.conversationDeleteText.textContent = `删除“${conversation.title || "新对话"}”后将无法恢复，对话内容也会从本机移除。`;
+    openModalDialog(ui.conversationDeleteDialog);
+  }
+
+  function closeDeleteDialog() {
+    closeModalDialog(ui.conversationDeleteDialog);
+  }
+
+  function confirmDeleteConversation() {
+    const id = conversationDeleteId;
+    closeDeleteDialog();
+    deleteConversation(id);
   }
 
   /* ---------- Message rendering ---------- */
@@ -2343,6 +2591,7 @@
   function buildRecentSnippets(currentId) {
     const others = state.conversations
       .filter((conversation) => conversation.id !== currentId)
+      .filter((conversation) => !conversation.archived)
       .filter((conversation) => conversation.messages.some((message) => message.role === "user" && message.text && message.text.trim()))
       .sort((a, b) => b.updatedAt - a.updatedAt)
       .slice(0, RECENT_SNIPPET_LIMITS.conversations);
@@ -2636,17 +2885,12 @@
       if (message.role === "user") {
         const content = buildUserContent(message, includedImageMessages.has(message.id));
         if (content) {
+          // Keep historical turnContext snapshots byte-for-byte stable after title generation,
+          // and keep them on the user track: a standalone mid-history system message can make
+          // DeepSeek Chat Completions re-key the cached prefix, especially when tools are enabled.
           let context = String(message.turnContext || "").trim();
-          if (context && !conversation.needsTitle) {
-            const contextCopy = PROMPTS.turnContext;
-            const prefix = contextCopy.prefix + "\n" + contextCopy.titlePending;
-            if (context.startsWith(prefix)) {
-              const rest = context.slice(prefix.length).trim();
-              context = rest ? contextCopy.prefix + "\n" + rest : "";
-            }
-          }
           if (context && conversation.mode === "chat" && !state.settings.recentSnippets) context = withoutRecentSnippetContext(context);
-          if (context) result.push({ role: "system", content: context });
+          if (context) result.push({ role: "user", name: TURN_CONTEXT_NAME, content: context });
           const preference = normalizeUserPreferences(message.userPreferences);
           if (preference) {
             result.push(buildUserPreferenceMessage(preference));
@@ -2996,6 +3240,7 @@
       mode,
       title: mode === "chat" ? (text ? shorten(text, 14) : "图片 / 文件") : "新对话",
       needsTitle: true,
+      archived: false,
       effort: EFFORT_VALUES.includes(draftControls.effort) ? draftControls.effort : "high",
       tutorStyle: draftControls.tutorStyle === "answer" ? "answer" : "guide",
       createdAt: now,
@@ -3304,6 +3549,136 @@
     if (!parentUnlocked) ui.unlockForm.hidden = true;
   }
 
+  /* ---------- Account balance ---------- */
+
+  function formatBalanceMoney(currency, value) {
+    const code = String(currency || "").toUpperCase();
+    const symbol = code === "CNY" || code === "RMB" ? "¥" : (code === "USD" ? "$" : (code ? `${code} ` : ""));
+    return `${symbol}${String(value == null ? "" : value).trim()}`;
+  }
+
+  function normalizeBalanceInfos(data) {
+    const list = data && Array.isArray(data.balance_infos) ? data.balance_infos : [];
+    return list
+      .filter((info) => info && typeof info === "object" && String(info.total_balance || "").trim())
+      .map((info) => ({
+        currency: String(info.currency || "").trim().toUpperCase(),
+        total: String(info.total_balance || "").trim(),
+        granted: String(info.granted_balance || "").trim(),
+        toppedUp: String(info.topped_up_balance || "").trim()
+      }));
+  }
+
+  function balanceTimeText(date) {
+    const pad = (value) => String(value).padStart(2, "0");
+    return `${pad(date.getHours())}:${pad(date.getMinutes())}`;
+  }
+
+  function balanceKey() {
+    const value = parentUnlocked ? ui.tutorKey.value : state.settings.tutorKey;
+    return String(value || "").trim();
+  }
+
+  function resetBalanceView(message) {
+    balanceRequestId += 1;
+    balanceLoading = false;
+    balanceShownForKey = "";
+    ui.balanceCard.removeAttribute("aria-busy");
+    ui.balanceAmount.textContent = "—";
+    ui.balanceAmount.classList.remove("is-loading", "is-error");
+    ui.balanceDetail.classList.remove("is-warning");
+    ui.balanceDetail.textContent = message || "点击“查询余额”读取 DeepSeek 账户余额。";
+    ui.queryBalance.disabled = false;
+    ui.queryBalance.classList.remove("is-spinning");
+    ui.queryBalanceLabel.textContent = "查询余额";
+  }
+
+  function readableBalanceError(error) {
+    if (!error) return "余额查询失败，请稍后再试。";
+    if (error.name === "AbortError") return "查询超时，请稍后再试。";
+    if (error.status === 401 || error.status === 403) return "API key 无效或没有权限，请检查辅导模式 API key。";
+    if (error.status === 429) return "查询太频繁，请稍后再试。";
+    if (error.status) {
+      const detail = error.apiMessage ? `：${shorten(error.apiMessage, 140)}` : "。";
+      return `查询失败（HTTP ${error.status}）${detail}`;
+    }
+    if (error.name === "TypeError") return "网络连接失败，请检查网络后重试。";
+    return `查询失败：${shorten(error.message || "请稍后再试", 140)}`;
+  }
+
+  async function queryTutorBalance() {
+    if (balanceLoading) return;
+    const key = balanceKey();
+    if (!key) {
+      ui.balanceAmount.textContent = "—";
+      ui.balanceAmount.classList.remove("is-loading", "is-error");
+      ui.balanceDetail.classList.remove("is-warning");
+      ui.balanceDetail.textContent = "请先在家长设置中填写辅导模式 API key。";
+      showToast("请先在家长设置中填写辅导模式 API key");
+      announce("请先填写辅导模式 API key");
+      return;
+    }
+    const requestId = ++balanceRequestId;
+    balanceLoading = true;
+    balanceShownForKey = "";
+    ui.balanceCard.setAttribute("aria-busy", "true");
+    ui.balanceAmount.textContent = "查询中…";
+    ui.balanceAmount.classList.add("is-loading");
+    ui.balanceAmount.classList.remove("is-error");
+    ui.balanceDetail.classList.remove("is-warning");
+    ui.balanceDetail.textContent = "正在查询 DeepSeek 账户余额。";
+    ui.queryBalance.disabled = true;
+    ui.queryBalance.classList.add("is-spinning");
+    ui.queryBalanceLabel.textContent = "查询中…";
+    try {
+      const response = await fetchWithTimeout(`${API_BASE}/user/balance`, {
+        method: "GET",
+        headers: { Accept: "application/json", Authorization: `Bearer ${key}` }
+      }, 15000);
+      if (requestId !== balanceRequestId) return;
+      if (!response.ok) throw await httpError(response);
+      let data = null;
+      try {
+        data = await response.json();
+      } catch (error) {
+        data = null;
+      }
+      if (requestId !== balanceRequestId) return;
+      const infos = normalizeBalanceInfos(data);
+      if (!infos.length) throw new Error("余额接口没有返回可用的余额信息");
+      const available = data.is_available !== false;
+      ui.balanceAmount.classList.remove("is-loading", "is-error");
+      ui.balanceAmount.textContent = infos.map((info) => formatBalanceMoney(info.currency, info.total)).join(" · ");
+      const details = infos.map((info) => {
+        const parts = [];
+        if (info.toppedUp) parts.push(`充值 ${formatBalanceMoney(info.currency, info.toppedUp)}`);
+        if (info.granted) parts.push(`赠金 ${formatBalanceMoney(info.currency, info.granted)}`);
+        const summary = parts.join(" / ");
+        return infos.length > 1 && info.currency ? `${info.currency} ${summary}` : summary;
+      }).filter(Boolean);
+      if (!available) details.push("余额不足，可能无法继续调用 API");
+      details.push(`${balanceTimeText(new Date())} 更新`);
+      ui.balanceDetail.textContent = details.join(" · ");
+      ui.balanceDetail.classList.toggle("is-warning", !available);
+      balanceShownForKey = key;
+    } catch (error) {
+      if (requestId !== balanceRequestId) return;
+      ui.balanceAmount.classList.remove("is-loading");
+      ui.balanceAmount.classList.add("is-error");
+      ui.balanceAmount.textContent = "查询失败";
+      ui.balanceDetail.classList.remove("is-warning");
+      ui.balanceDetail.textContent = readableBalanceError(error);
+    } finally {
+      if (requestId === balanceRequestId) {
+        balanceLoading = false;
+        ui.balanceCard.removeAttribute("aria-busy");
+        ui.queryBalance.disabled = false;
+        ui.queryBalance.classList.remove("is-spinning");
+        ui.queryBalanceLabel.textContent = "查询余额";
+      }
+    }
+  }
+
   function showParentPasswordError(message) {
     ui.parentPasswordError.textContent = message;
     ui.parentPasswordError.hidden = false;
@@ -3322,6 +3697,7 @@
     }
     if (!draftModel) draftModel = state.settings.modelId;
     const info = modelInfo(draftModel);
+    const previousTutorKey = state.settings.tutorKey;
     state.settings.modelId = draftModel;
     state.settings.webSearch = Boolean(ui.webSearchToggle.checked);
     state.settings.tutorKey = ui.tutorKey.value.trim();
@@ -3349,6 +3725,9 @@
     showToast("已保存");
     announce("设置已保存");
     closeModelMenu();
+    if (previousTutorKey !== state.settings.tutorKey && balanceShownForKey !== state.settings.tutorKey) {
+      resetBalanceView();
+    }
   }
 
   function lockParentSettings() {
@@ -3599,10 +3978,66 @@
   });
 
   ui.conversationList.addEventListener("click", (event) => {
+    const menuButton = event.target.closest("[data-conversation-menu]");
+    if (menuButton) {
+      openConversationActions(menuButton.dataset.conversationMenu);
+      return;
+    }
     const button = event.target.closest("[data-conversation-id]");
     if (!button) return;
     selectConversation(button.dataset.conversationId);
   });
+
+  ui.openArchive.addEventListener("click", openArchiveDialog);
+  ui.archiveDialogClose.addEventListener("click", closeArchiveDialog);
+  ui.archiveDialog.addEventListener("click", (event) => {
+    if (event.target === ui.archiveDialog) closeArchiveDialog();
+  });
+  ui.archiveList.addEventListener("click", (event) => {
+    const button = event.target.closest("[data-archive-action]");
+    if (!button) return;
+    const row = button.closest("[data-archive-id]");
+    if (!row) return;
+    if (button.dataset.archiveAction === "restore") restoreConversation(row.dataset.archiveId);
+    else if (button.dataset.archiveAction === "delete") openDeleteDialog(row.dataset.archiveId);
+  });
+
+  ui.conversationActionsClose.addEventListener("click", closeConversationActions);
+  ui.conversationActionsDialog.addEventListener("click", (event) => {
+    if (event.target === ui.conversationActionsDialog) {
+      closeConversationActions();
+      return;
+    }
+    const actionButton = event.target.closest("[data-conversation-action]");
+    if (!actionButton) return;
+    const id = conversationActionId;
+    closeConversationActions();
+    const action = actionButton.dataset.conversationAction;
+    if (action === "rename") openRenameDialog(id);
+    else if (action === "archive") archiveConversation(id);
+    else if (action === "delete") openDeleteDialog(id);
+  });
+
+  ui.conversationRenameClose.addEventListener("click", closeRenameDialog);
+  ui.conversationRenameCancel.addEventListener("click", closeRenameDialog);
+  ui.conversationRenameDialog.addEventListener("click", (event) => {
+    if (event.target === ui.conversationRenameDialog) closeRenameDialog();
+  });
+  ui.conversationRenameInput.addEventListener("input", () => {
+    ui.conversationRenameError.hidden = true;
+    updateRenameCount();
+  });
+  ui.conversationRenameForm.addEventListener("submit", (event) => {
+    event.preventDefault();
+    submitRenameDialog();
+  });
+
+  ui.conversationDeleteClose.addEventListener("click", closeDeleteDialog);
+  ui.conversationDeleteCancel.addEventListener("click", closeDeleteDialog);
+  ui.conversationDeleteDialog.addEventListener("click", (event) => {
+    if (event.target === ui.conversationDeleteDialog) closeDeleteDialog();
+  });
+  ui.conversationDeleteConfirm.addEventListener("click", confirmDeleteConversation);
 
   ui.newChat.addEventListener("click", createNewConversation);
   ui.openSettings.addEventListener("click", openSettings);
@@ -3805,6 +4240,9 @@
   });
 
   ui.saveParent.addEventListener("click", saveParentChanges);
+  ui.queryBalance.addEventListener("click", () => {
+    void queryTutorBalance();
+  });
   ui.savePreferences.addEventListener("click", saveUserPreferences);
   ui.recentSnippetsToggle.addEventListener("change", () => {
     state.settings.recentSnippets = ui.recentSnippetsToggle.checked;
@@ -3881,6 +4319,7 @@
 
   document.addEventListener("keydown", (event) => {
     if (event.key !== "Escape") return;
+    if (document.querySelector("dialog[open]")) return;
     if (!ui.attachMenu.hidden) {
       closeAttachMenu();
       ui.attachButton.focus();
@@ -3931,6 +4370,22 @@
 
   window.XiwoHandleBack = () => {
     if (!state) return false;
+    if (ui.conversationRenameDialog.open) {
+      closeRenameDialog();
+      return true;
+    }
+    if (ui.conversationDeleteDialog.open) {
+      closeDeleteDialog();
+      return true;
+    }
+    if (ui.conversationActionsDialog.open) {
+      closeConversationActions();
+      return true;
+    }
+    if (ui.archiveDialog.open) {
+      closeArchiveDialog();
+      return true;
+    }
     if (ui.memoryDialog.open) {
       closeMemoryDialog();
       return true;

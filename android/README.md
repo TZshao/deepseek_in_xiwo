@@ -21,9 +21,11 @@ cd D:\deepseek\deepseek_in_xiwo\android
 
 | 参数 | 默认 | 说明 |
 | --- | --- | --- |
-| `xiwoCloudBaseUrl` | `http://114.116.250.240:29911/xiwo` | 云端根地址。更新读 `<base>/update/manifest.json`，上报发 `<base>/report`。设置 `""` 可完全关闭网络上报与 Web 更新。正式建议 HTTPS。 |
 | `xiwoReportToken` | 空 | 可选上报头 `X-Xiwo-Report-Token`。与服务端 `XIWO_REPORT_TOKEN` 一致；这是防滥用标记，不是秘密的替代品。 |
-| `xiwoBundledWebVersion` | `4` | APK 内置 `web/` 对应的整数版本（1.0.3 对应 4）。APK 内置了更新的 Web 资源时要递增；云端 bundle 必须大于当前 active 与 badVersion 才会安装。 |
+| `xiwoBundledWebVersion` | `8` | APK 内置 `web/` 对应的整数版本（1.0.4 内置 Web v8，云端最新 v9 可内部更新）。APK 内置了更新的 Web 资源时要递增；云端 bundle 必须大于当前 active 与 badVersion 才会安装。 |
+
+云端根地址已写死在 [`app/build.gradle`](app/build.gradle)：`http://114.116.250.240:29911/xiwo`，不再由 `-PxiwoCloudBaseUrl` 覆盖；更新读 `<base>/update/manifest.json`，上报发 `<base>/report`。改地址要同时改 gradle 常量和 `res/xml/network_security_config.xml`。
+云端 2026-12-27 已上线并发布签名 Web bundle v9（manifest version=9），旧 APK 下载页已删除；已装且 active<9 的客户端可走自动更新。
 
 默认 HTTP 例外只在 `res/xml/network_security_config.xml` 对 `114.116.250.240`、`10.0.2.2`、`127.0.0.1`、`localhost` 放开；其他地址使用 HTTP 会被系统拦截。改到其他域名请配 HTTPS，不要全局放开明文。
 
@@ -83,7 +85,7 @@ shared_prefs/xiwo_native     随机 device_id
 - 后台请求连接 3s / 读取 6s；断网用 `ConnectivityManager` 跳过；失败保留队列，60s 起步指数退避到 5 分钟；`flushNow()` 在 `onStart/onStop` 提前触发。最多 50 events 或 56k 字符一批，请求体硬限 96KB。
 - 所有网络异常、文件异常、server 401/403/5xx 都吞掉，不 Toast/不弹窗/不阻塞 UI/不导致对话失败。云端不可达时只是队列暂留，超过 1200 条丢最旧。
 - `device_id` 是首次启动生成的随机 UUID，只存 SharedPreferences；无广告 ID、账号、联系人、精确位置。上报字段：device_id/session_id/platform/appVersion/appVersionCode/webVersion/deviceModel/systemVersion/sdkInt + events。
-- 页面 Web 版同样有 `web/telemetry.js` 的本地队列 + fetch（只在 `XIWO_CLOUD_BASE` 有值时启用，默认指向 29911 `/xiwo`）；壳内只用 native 队列，避免双份。
+- 页面 Web 版同样有 `web/telemetry.js` 的本地队列 + fetch（默认指向 29911 `/xiwo`，`window.XIWO_CLOUD_BASE=""` 可关闭）；壳内只用 native 队列，避免双份。
 
 云端接收、管理页、令牌和 SQLite 汇总在 `../cloud/README.md`。
 
@@ -106,4 +108,4 @@ python -m py_compile ..\cloud\xiwo_cloud.py ..\cloud\publish_web.py
 
 本机已做过且通过的核查（没有测试文件）：`assembleRelease` + `lintRelease`（0 error）、`apksigner verify`（v2 签名）、APK 内 `web/*` 与源码 SHA-256 一致、签名清单 `verify_manifest.mjs`、云端试起后的 manifest/bundle/上报/去重/管理 API/CORS、Chrome headless 下三轮发送验证 system 不变且旧消息前缀不变、偏好位置与清空落盘、DeepSeek API 对 `https://appassets.androidplatform.net` 的 OPTIONS 预检放行。
 
-已知未做：Android 10 真机实测、线上 29911 与云端服务的实际上线部署、旧 WebView 语法降级、APK 内自动升级（仍通过安装新 APK）。
+云端 29911 与旧 APK 下载页的替换已完成（2026-12-27）。已知未做：Android 10 真机实测、旧 WebView 语法降级、APK 内自动升级（仍通过安装新 APK）。

@@ -13,9 +13,10 @@ if (keystorePropsFile.exists()) {
 def stringBuildConfig = { String value ->
     '"' + value.replace("\\", "\\\\").replace('"', '\\"') + '"'
 }
-def xiwoCloudBaseUrl = String.valueOf(findProperty("xiwoCloudBaseUrl") ?: "http://114.116.250.240:29911/xiwo").replaceAll('/+$', '')
+// Cloud receiver, report endpoint and Web-bundle update server. Fixed for this deployment.
+def xiwoCloudBaseUrl = "http://114.116.250.240:29911/xiwo"
 def xiwoReportToken = String.valueOf(findProperty("xiwoReportToken") ?: "")
-def xiwoBundledWebVersion = Integer.parseInt(String.valueOf(findProperty("xiwoBundledWebVersion") ?: "4"))
+def xiwoBundledWebVersion = Integer.parseInt(String.valueOf(findProperty("xiwoBundledWebVersion") ?: "8"))
 
 android {
     namespace "cn.xiwo.learning"
@@ -25,8 +26,8 @@ android {
         applicationId "cn.xiwo.learning"
         minSdk 29
         targetSdk 35
-        versionCode 4
-        versionName "1.0.3"
+        versionCode 5
+        versionName "1.0.4"
         buildConfigField "String", "XIWO_CLOUD_BASE_URL", stringBuildConfig(xiwoCloudBaseUrl)
         buildConfigField "String", "XIWO_REPORT_TOKEN", stringBuildConfig(xiwoReportToken)
         buildConfigField "int", "XIWO_BUNDLED_WEB_VERSION", String.valueOf(xiwoBundledWebVersion)
