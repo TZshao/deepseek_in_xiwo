@@ -131,8 +131,9 @@
     easterCount: $("#easterCount"),
     easterCountNum: $("#easterCountNum"),
     easterLayer: $("#easterLayer"),
-    memoryDialog: $("#memoryDialog"),
-    memoryDialogClose: $("#memoryDialogClose"),
+    memoryView: $("#memoryView"),
+    memoryBack: $("#memoryBack"),
+    memoryScroll: $("#memoryScroll"),
     memoryList: $("#memoryList"),
     emptyMemory: $("#emptyMemory"),
     openArchive: $("#openArchive"),
@@ -3449,7 +3450,7 @@
       }
     }
 
-    if (memoryChanged && ui.memoryDialog.open) renderMemories();
+    if (memoryChanged && currentView === "memory") renderMemories();
     if (changed) {
       renderSidebar(false);
       scheduleSave(true);
@@ -3766,6 +3767,7 @@
     ui.conversationView.classList.remove("is-active");
     ui.settingsView.classList.add("is-active");
     ui.aboutView.classList.remove("is-active");
+    ui.memoryView.classList.remove("is-active");
     closeComposerMenus();
     closeModelMenu();
     closeSidebar();
@@ -3780,6 +3782,7 @@
     currentView = "conversation";
     ui.settingsView.classList.remove("is-active");
     ui.aboutView.classList.remove("is-active");
+    ui.memoryView.classList.remove("is-active");
     ui.conversationView.classList.add("is-active");
     closeComposerMenus();
     closeModelMenu();
@@ -3794,6 +3797,7 @@
     currentView = "about";
     ui.settingsView.classList.remove("is-active");
     ui.conversationView.classList.remove("is-active");
+    ui.memoryView.classList.remove("is-active");
     ui.aboutView.classList.add("is-active");
     closeComposerMenus();
     closeModelMenu();
@@ -3804,6 +3808,7 @@
   function returnToSettings() {
     currentView = "settings";
     ui.aboutView.classList.remove("is-active");
+    ui.memoryView.classList.remove("is-active");
     ui.conversationView.classList.remove("is-active");
     ui.settingsView.classList.add("is-active");
     window.requestAnimationFrame(() => {
@@ -3812,7 +3817,7 @@
     });
   }
 
-  /* ---------- Memory dialog ---------- */
+  /* ---------- Memory view ---------- */
 
   function renderMemories() {
     const memories = state.memories.slice().sort((a, b) => (b.createdAt || 0) - (a.createdAt || 0));
@@ -3836,18 +3841,24 @@
     ui.emptyMemory.hidden = hasMemories;
   }
 
-  function openMemoryDialog() {
-    if (typeof ui.memoryDialog.showModal === "function") {
-      if (!ui.memoryDialog.open) ui.memoryDialog.showModal();
-    } else {
-      ui.memoryDialog.setAttribute("open", "");
-    }
+  function openMemoryView() {
+    settingsScrollPos = ui.settingsScroll.scrollTop;
+    currentView = "memory";
+    ui.settingsView.classList.remove("is-active");
+    ui.aboutView.classList.remove("is-active");
+    ui.memoryView.classList.remove("is-active");
+    ui.conversationView.classList.remove("is-active");
+    ui.memoryView.classList.add("is-active");
+    closeComposerMenus();
+    closeModelMenu();
+    ui.memoryScroll.scrollTop = 0;
     renderMemories();
+    announce("记忆");
   }
 
-  function closeMemoryDialog() {
-    if (typeof ui.memoryDialog.close === "function") ui.memoryDialog.close();
-    else ui.memoryDialog.removeAttribute("open");
+  function returnFromMemoryView() {
+    returnToSettings();
+    window.requestAnimationFrame(() => ui.openMemory.focus());
   }
 
   /* ---------- Views and sidebar ---------- */
@@ -3874,6 +3885,7 @@
     ui.conversationView.classList.add("is-active");
     ui.settingsView.classList.remove("is-active");
     ui.aboutView.classList.remove("is-active");
+    ui.memoryView.classList.remove("is-active");
     closeComposerMenus();
     closeModelMenu();
     closeSidebar();
@@ -3895,6 +3907,7 @@
     ui.conversationView.classList.add("is-active");
     ui.settingsView.classList.remove("is-active");
     ui.aboutView.classList.remove("is-active");
+    ui.memoryView.classList.remove("is-active");
     closeComposerMenus();
     closeModelMenu();
     closeSidebar();
@@ -3915,6 +3928,7 @@
     ui.conversationView.classList.add("is-active");
     ui.settingsView.classList.remove("is-active");
     ui.aboutView.classList.remove("is-active");
+    ui.memoryView.classList.remove("is-active");
     closeComposerMenus();
     closeModelMenu();
     closeSidebar();
@@ -4255,14 +4269,8 @@
     // The value is persisted together with the rest of the parent settings.
   });
 
-  ui.openMemory.addEventListener("click", openMemoryDialog);
-  ui.memoryDialogClose.addEventListener("click", closeMemoryDialog);
-  ui.memoryDialog.addEventListener("click", (event) => {
-    if (event.target === ui.memoryDialog) closeMemoryDialog();
-  });
-  ui.memoryDialog.addEventListener("close", () => {
-    ui.openMemory.focus();
-  });
+  ui.openMemory.addEventListener("click", openMemoryView);
+  ui.memoryBack.addEventListener("click", returnFromMemoryView);
 
   ui.memoryList.addEventListener("click", (event) => {
     const actionButton = event.target.closest("[data-memory-action]");
@@ -4340,6 +4348,10 @@
       ui.modelPicker.focus();
       return;
     }
+    if (currentView === "memory") {
+      returnFromMemoryView();
+      return;
+    }
     if (ui.app.classList.contains("sidebar-open")) closeSidebar();
   });
 
@@ -4386,16 +4398,16 @@
       closeArchiveDialog();
       return true;
     }
-    if (ui.memoryDialog.open) {
-      closeMemoryDialog();
-      return true;
-    }
     if (ui.app.classList.contains("sidebar-open")) {
       closeSidebar();
       return true;
     }
     if (currentView === "about") {
       returnToSettings();
+      return true;
+    }
+    if (currentView === "memory") {
+      returnFromMemoryView();
       return true;
     }
     if (currentView === "settings") {
@@ -4435,6 +4447,7 @@
       currentView = "settings";
       ui.conversationView.classList.remove("is-active");
       ui.aboutView.classList.remove("is-active");
+    ui.memoryView.classList.remove("is-active");
       ui.settingsView.classList.add("is-active");
       ui.settingsScroll.scrollTop = 0;
       renderConversation({ forceScroll: true });
@@ -4446,6 +4459,7 @@
       ui.conversationView.classList.add("is-active");
       ui.settingsView.classList.remove("is-active");
       ui.aboutView.classList.remove("is-active");
+    ui.memoryView.classList.remove("is-active");
       renderConversation({ forceScroll: true });
       updateSendButton();
     }

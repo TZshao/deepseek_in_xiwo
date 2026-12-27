@@ -22,10 +22,10 @@ cd D:\deepseek\deepseek_in_xiwo\android
 | 参数 | 默认 | 说明 |
 | --- | --- | --- |
 | `xiwoReportToken` | 空 | 可选上报头 `X-Xiwo-Report-Token`。与服务端 `XIWO_REPORT_TOKEN` 一致；这是防滥用标记，不是秘密的替代品。 |
-| `xiwoBundledWebVersion` | `8` | APK 内置 `web/` 对应的整数版本（1.0.4 内置 Web v8，云端最新 v9 可内部更新）。APK 内置了更新的 Web 资源时要递增；云端 bundle 必须大于当前 active 与 badVersion 才会安装。 |
+| `xiwoBundledWebVersion` | `8` | APK 内置 `web/` 对应的整数版本（1.0.4 内置 Web v8，云端最新 v10 可内部更新）。APK 内置了更新的 Web 资源时要递增；云端 bundle 必须大于当前 active 与 badVersion 才会安装。 |
 
 云端根地址已写死在 [`app/build.gradle`](app/build.gradle)：`http://114.116.250.240:29911/xiwo`，不再由 `-PxiwoCloudBaseUrl` 覆盖；更新读 `<base>/update/manifest.json`，上报发 `<base>/report`。改地址要同时改 gradle 常量和 `res/xml/network_security_config.xml`。
-云端 2026-12-27 已上线并发布签名 Web bundle v9（manifest version=9），旧 APK 下载页已删除；已装且 active<9 的客户端可走自动更新。
+云端 2026-12-27 已上线并发布签名 Web bundle v10（manifest version=10），旧 APK 下载页已删除；已装且 active<10 的客户端可走自动更新。
 
 默认 HTTP 例外只在 `res/xml/network_security_config.xml` 对 `114.116.250.240`、`10.0.2.2`、`127.0.0.1`、`localhost` 放开；其他地址使用 HTTP 会被系统拦截。改到其他域名请配 HTTPS，不要全局放开明文。
 
@@ -38,7 +38,7 @@ cd D:\deepseek\deepseek_in_xiwo\android
   - 文件选择走 SAF `ACTION_GET_CONTENT`/`createIntent()`，支持 multiple/accept types，不申请外部存储权限。
   - 相机输出文件保留 10 分钟供 WebView 读取，启动时清理 24 小时以前的缓存。
 - WebView 禁用 file/content URL 访问、文件跨源、混合内容、弹窗和多窗口、Zoom；允许 JS、DOM storage、database。外部 http(s) 链接交给系统浏览器，`javascript:`/`file:`/`intent:` 等留在应用内拒绝。
-- 硬件返回键先问 `window.XiwoHandleBack()`（设置、软件信息、记忆弹窗、侧栏），否则走 WebView history / finish。
+- 硬件返回键先问 `window.XiwoHandleBack()`（设置、软件信息、记忆页、侧栏），否则走 WebView history / finish。
 - `allowBackup=false`：不会把包含 API key 的 IndexedDB 交给系统云备份。
 - 真机仍需确认 W2 当前 System WebView 版本。页面沿用已有 `?.` 等语法；如果内核过旧导致 `XIWO_TELEMETRY.ready()` 永不触发，壳会按 bundle 启动失败回滚，此时可在内置 Web 版本上排查，或先升级 W2 的 Android System WebView。
 

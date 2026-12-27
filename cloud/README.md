@@ -85,13 +85,13 @@ python cloud\xiwo_cloud.py serve --host 127.0.0.1 --port 8787 `
 
 ### 当前线上部署：29911（2026-12-27）
 
-- **2026-12-27 晚测试记录：** 为测试 1.0.3 / 1.0.4 曾停掉 `xiwo-cloud.service`，29911 临时由 user unit `xiwo-apk-download.service` 的 `python3 -m http.server` 提供 `/home/dshrelay/xiwo-download/` 里的 APK 下载页。测试后已 `stop xiwo-apk-download.service` 并 `start xiwo-cloud.service`；当前 `/healthz` 200、manifest version=9、`/` 与 APK 文件 404。`~/xiwo-download/` 的测试文件还在但不再被服务。
+- **2026-12-27 晚测试记录：** 为测试 1.0.3 / 1.0.4 曾停掉 `xiwo-cloud.service`，29911 临时由 user unit `xiwo-apk-download.service` 的 `python3 -m http.server` 提供 `/home/dshrelay/xiwo-download/` 里的 APK 下载页。测试后已 `stop xiwo-apk-download.service` 并 `start xiwo-cloud.service`；当前 `/healthz` 200、manifest version=10、`/` 与 APK 文件 404。`~/xiwo-download/` 的测试文件还在但不再被服务。
 - **入口：** `http://114.116.250.240:29911`。`dshrelay` 用户的 systemd user service **`xiwo-cloud.service`** 直接监听 `0.0.0.0:29911`，没有 nginx 或 TLS；这是按用户指定的 IP + 端口直连。服务单元副本在 [`cloud/xiwo-cloud.service`](xiwo-cloud.service)。
 - **服务器文件：** `/home/dshrelay/xiwo-cloud/` 内有 `xiwo_cloud.py`、`admin.html`、`public/update/`、`data/xiwo.sqlite3`、`xiwo.env`（600）。`loginctl enable-linger dshrelay` 已开启，服务 enabled，重启可自启。
 - **管理页：** <http://114.116.250.240:29911/xiwo/admin/>。管理口令在部署时随机生成，保存在本机 `cloud/admin-token.txt`（已加入 `.gitignore`，权限仅当前用户）和服务器 `~/xiwo-cloud/xiwo.env` 的 `XIWO_ADMIN_TOKEN`。不要外传或写进文档/命令。
 - **上报：** `POST /xiwo/report`，CORS 默认 `*`。当前没有设置 `XIWO_REPORT_TOKEN`（Android 的 `xiwoReportToken` 也为空）；DeepSeek Learn 网页端、安卓端都直接发到这里。
 - **旧下载页：** 平时 29911 不提供 APK 下载页：`/` 与 APK 文件是 404（`/home/dshrelay/xiwo-download/` 的临时测试文件已停止服务）。
-- **更新包：** 2026-12-27 已发布带签名的 Web bundle **v9**（1,034,110 字节，SHA-256 `3b3e199301076028690c3f4f9bd245b54874824b3c3962f4e1e6af0e48fb83a7`），`manifest.json` 的 version=9、minAppVersionCode=1；已从公网下载并通过 `cloud/verify_manifest.mjs` 的签名/大小/SHA 校验。已装且 active <9 的安卓客户端下次冷启动检查，再下一次冷启动启用。
+- **更新包：** 2026-12-27 已发布带签名的 Web bundle **v10**（1,034,209 字节，SHA-256 `1fa49b460bc200c6af5dd2a69391bd97aff6559489806fa5541d1357b08a76bd`），`manifest.json` 的 version=10、minAppVersionCode=1；已从公网下载并通过 `cloud/verify_manifest.mjs` 的签名/大小/SHA 校验。已装且 active <10 的安卓客户端下次冷启动检查，再下一次冷启动启用。
 - **健康/管理校验：** `GET /healthz` 返回 `{"ok":true}`；无口令的管理 API 返回 401；带 `Authorization: Bearer <管理口令>` 的 `GET /xiwo/admin/api/summary?days=7` 返回汇总。
 - **注意：** HTTP 明文下管理口令和日志元数据可被链路监听；不要在不可信网络里打开管理页。以后如有 HTTPS 入口，建议再切换并关闭 29911 明文。
 

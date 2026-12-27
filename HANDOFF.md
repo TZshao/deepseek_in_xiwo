@@ -5,7 +5,7 @@
 ## 部署与架构
 
 - 云端线上（2026-12-27 晚已恢复）：<http://114.116.250.240:29911/>，由 `dshrelay` 用户的 systemd user service `xiwo-cloud.service` 直接监听（HTTP，无 nginx/TLS）。入口 `/xiwo/report`、`/xiwo/admin/`、`/xiwo/update/`；平时没有 APK 下载页（测试用的 `xiwo-apk-download.service` 已停，`/` 404）。服务器目录 `/home/dshrelay/xiwo-cloud/`，数据在 `data/xiwo.sqlite3`，管理口令在本机忽略文件 `cloud/admin-token.txt`（服务器 `~/xiwo-cloud/xiwo.env`）。`/home/dshrelay/xiwo-download/` 还留着临时 1.0.4 APK 文件但不再提供服务。
-- 最新 Web bundle v9（update manifest version=9，含设置页余额查询、娱乐内容边界、会话管理、`\[...\]`/`\(...\)` 公式渲染、记忆弹窗居中且不裁切、全局字号 +1px）已发布，公网下载并 `verify_manifest.mjs` 通过（1,034,110 字节，SHA-256 `3b3e199301076028690c3f4f9bd245b54874824b3c3962f4e1e6af0e48fb83a7`）；临时测试的 1.0.4 APK 在 `release/`，未发 GitHub Release。
+- 最新 Web bundle v10（update manifest version=10，含设置页余额查询、娱乐内容边界、会话管理、`\[...\]`/`\(...\)` 公式渲染、“记忆”独立页面（不再是弹窗）、全局字号 +1px）已发布，公网下载并 `verify_manifest.mjs` 通过（1,034,209 字节，SHA-256 `1fa49b460bc200c6af5dd2a69391bd97aff6559489806fa5541d1357b08a76bd`）；临时测试的 1.0.4 APK 在 `release/`，未发 GitHub Release。main 已 push 到 GitHub（3e6b032 起）。
 - 正式前端在 `web/`：原生 HTML/CSS/JS，无构建步骤。`index.html` → `prompts.js` → `telemetry.js` → `app.js` → 本地 KaTeX。
 - 不是服务器单体，也没有转发口：聊天由浏览器直接请求 `https://api.deepseek.com`。会话、记忆、设置、API key 都存在当前浏览器的 IndexedDB（`xiwo-tutor` / `kv` / `state`）。
 - 可见对话仍不经过服务器；App 只额外上送诊断元数据和 token usage（不含正文/提示词/偏好/附件/key）。云端接收后台在 `cloud/xiwo_cloud.py`，管理页 `/xiwo/admin/`；线上直接监听 29911，并已启用 linger 保持 user service 跨重启自启。
@@ -30,7 +30,8 @@
 - 用户级偏好 UI 在设置页最上方（`#userPreferences` / `#savePreferences`），不受家长锁限制；父提示词仍是 system 内的家长设置，二者不要混用。
 - 设置页“账户余额”（`#balanceCard` / `#queryBalance`）：点击后拿辅导模式 key 直接请求 `GET {API_BASE}/user/balance`，15 秒超时；显示 `balance_infos` 的 total/充值/赠金（CNY `¥`、USD `$`）、`is_available === false` 的余额不足提示和 `HH:mm 更新`。家长面板解锁时用 `ui.tutorKey` 当前输入，否则用已保存的 `state.settings.tutorKey`；未填 key 时 toast 提示。只在点击时查询，不自动请求；成功后记 `balanceShownForKey`，家长保存并改了辅导 key 时 `resetBalanceView()` 清空结果。余额不写 state / IndexedDB / 日志，不经过云端；没有新增 key 输入框。
 - 会话列表管理（聊天、辅导两个模式通用）：每行新增 `⋯` 按钮（`data-conversation-menu`）打开操作弹窗，可重命名（`#conversationRenameDialog`，最多 16 字，改名会清 `needsTitle` 并同步顶栏标题）、归档、删除（`#conversationDeleteDialog` 二次确认）。归档的会话 `archived: true`，从列表消失且不进入 `buildRecentSnippets`；侧栏“已归档 N”入口（`#openArchive`）打开 `#archiveDialog`，可恢复或删除。归档/删除当前会话会中断其生成、清空草稿与附件，并切到同模式最近剩余会话（没有则新对话）；非当前会话不受影响。`normalizeConversation` 默认 `archived:false`，`normalizeState` 的 active 候选会忽略已归档。
-- 记忆弹窗居中的修复（v8 首版踩过坑，v9 纠正）：`.memory-dialog` 和 `.conversation-dialog` 现在写 `position: fixed; top: 50%; left: 50%; right: auto; bottom: auto; margin: 0; transform: translate(-50%, -50%);`，**不要设 height 或 height: fit-content**——W2 的 WebView 会把 flex 弹窗的 fit-content 高度算成只剩 header，记忆列表被裁掉。宽度/最大高先写无 `min()` 的回退值（680px / 82vh、body 56vh）再写 `min()`，因为旧 WebView 可能不支持 min()。居中也不能只依赖 dialog UA 的 `inset-block`。
+- 记忆页（v10，替代弹窗）：W2 上 `<dialog>` 版记忆弹窗在 v8/v9 两次 CSS 修正后仍渲染异常（只剩标题栏/列表被裁），所以弃用弹窗，改成和“软件信息”同级的独立视图 `#memoryView`（`<main>` 里的 `.view`，普通 flex + 自有滚动，不走 dialog / top layer）。`#openMemory` → `openMemoryView()`（记住 `settingsScrollPos`，切 `currentView="memory"`，隐藏 settings/about/conversation，`renderMemories()`），`#memoryBack` → `returnFromMemoryView()` → `returnToSettings()`；`window.XiwoHandleBack` 和 Escape 都会先判断 `currentView === "memory"`。`.memory-dialog` 样式现在只给归档弹窗复用。
+- 仍用 `<dialog>` 的归档/会话操作弹窗继续用 `top:50%; left:50%; transform:translate(-50%,-50%)`、不写 height；`.memory-dialog`/`.conversation-dialog` 的宽度和 max-height 先写无 `min()` 的回退值再写 `min()`（旧 WebView 可能不支持 min()）。如果这几个弹窗在 W2 上也异常，按记忆页思路改成非 dialog 的视图/层。
 - 家长密码是真实的本地校验：`state.parentPassword`（顶级字段，4–64 位数字/英文，local 明文，和 key 同威胁模型）。首次在家长面板保存设置前必须设置；之后 gate 必须与 `state.parentPassword` 完全一致；面板里的密码输入留空保存保持原密码、填新值则替换；锁定时清空输入。旧状态没有密码时，点 gate 进入面板要求先设置。密码不进入系统提示、对话、日志或上报。
 - 函数绘图（AI 触发，学生不输入、不调参）：主模型输出隐藏 `<xiwo-plot>` JSON；`app.js` 里 `normalizePlotSpec`、`compilePlotExpression`（自写解析器，无 eval）、`buildPlotFigureHTML` 生成静态 SVG。
   - 支持直角坐标 `y=f(x)` 和极坐标 `r=g(θ)`；最多 2 张图/条回复、3 条曲线/张；`xRange` / `yRange` / `thetaRange` / `caption`；不连续的 `tan` 等会断段。
@@ -58,8 +59,9 @@
 - 标题/绘图同轮：曾出现模型只输出 plot 没给 meta，已把“本轮上下文有《当前会话：待命名。》时本轮必须输出带 title 的 `<xiwo-meta>`”写进 meta 提示词并真实复测成功。
 - 本轮提示词去重与文案整理（2026-12-26 晚）：已通过 `node --check` 和默认提示词字段/长度/限制读取的本地检查；未重新调用真实 API，新增安全边界和准确性文案的真实表现需后续对话验收；安卓与云端包未重建。
 - 余额查询（2026-12-27 晚）：无头 Chrome（本地模拟 `/user/balance`，`XIWO_API_BASE` 指向本地同源）走首次保存 → 查询成功（¥110.00，充值 ¥100.00 / 赠金 ¥10.00 · 17:44 更新，`Authorization: Bearer <test tutor key>`）→ 401 显示“API key 无效或没有权限，请检查辅导模式 API key。”→ 390px 宽正常；截图检查通过。没有写测试文件，未用真实 key 调用 DeepSeek（不消耗余额）。
-- 会话管理（2026-12-27 晚）：无头 Chrome（本地，模拟 3 个聊天 + 2 个辅导、2 条记忆）通过：改名计数 / 空名校验 / 当前与非当前会话改名；归档 active 自动切到最近剩余会话、归档非 active 不变、归档入口与计数；归档弹窗恢复和删除（含取消/确认）；删除 active 切到剩余会话；刷新后改名与 active 持久；辅导列表不受影响；390×844 下 `#memoryDialog` 的中心与视口中心一致（top=338, bottom=506，vh=844）。
-- 公式 / 弹窗 / 字号（2026-12-27 晚 v9）：无头 Chrome 用含多行 `\[...\]`、单行 `\[...\]`、`\(x^2\)`、`$y$`、`$$` 块以及代码块内 `\[` 的模拟 assistant 消息验证：`.math-block`=3、`.katex-display`=4、`.katex`=6、0 个 `.katex-error`，正文无残留 `\[`，代码块内容原样。记忆弹窗 2 条记忆时桌面 1000×1000 高 177、390×844 高 168，水平和垂直中心都对，最后一行在弹窗内（内容不再被压扁）；body computed `font-size`=15px。
+- 会话管理（2026-12-27 晚）：无头 Chrome（本地，模拟 3 个聊天 + 2 个辅导、2 条记忆）通过：改名计数 / 空名校验 / 当前与非当前会话改名；归档 active 自动切到最近剩余会话、归档非 active 不变、归档入口与计数；归档弹窗恢复和删除（含取消/确认）；删除 active 切到剩余会话；刷新后改名与 active 持久；辅导列表不受影响。
+- 公式 / 弹窗 / 字号（2026-12-27 晚 v9）：无头 Chrome 用含多行 `\[...\]`、单行 `\[...\]`、`\(x^2\)`、`$y$`、`$$` 块以及代码块内 `\[` 的模拟 assistant 消息验证：`.math-block`=3、`.katex-display`=4、`.katex`=6、0 个 `.katex-error`，正文无残留 `\[`，代码块内容原样。v9 的无头 Chrome 里 dialog 版记忆弹窗已居中且内容可见，但 W2 真机仍异常（随后 v10 改成独立记忆页）；body computed `font-size`=15px。
+- 记忆页（2026-12-27 晚 v10）：无头 Chrome（1000×1000 与 390×844）验证——旧 `#memoryDialog` 不存在，点 `#openMemory` 后 `#memoryView.is-active` 且 settings 不 active，2 条记忆正常渲染；`#memoryBack`、`XiwoHandleBack()`、`#openSettings` 都能切回 settings；删除一条记忆后页面保持打开并重渲染；1000 宽无横向溢出（记忆视图在主栏内 736 宽），390×844 宽正好 390 且不横向溢出。
 
 ## 安卓版与云端：已实现（需真机验收）
 

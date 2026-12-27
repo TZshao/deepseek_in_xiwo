@@ -372,21 +372,25 @@
           </div>
         </div>
       </section>
+
+      <section class="view" id="memoryView" aria-label="记忆">
+        <header class="topbar topbar--sub">
+          <button type="button" class="back-btn" id="memoryBack">
+            <svg class="icon" aria-hidden="true"><use href="#i-arrow-left"></use></svg><span>返回</span>
+          </button>
+          <h1>记忆</h1>
+        </header>
+
+        <div class="memory-scroll" id="memoryScroll">
+          <div class="memory-wrap">
+            <p class="memory-lead">记忆由模型在对话中自动记录。辅导模式只参考学习记忆；聊天模式会同时带入两类记忆。</p>
+            <div class="memory-list" id="memoryList"></div>
+            <p class="empty-memory" id="emptyMemory" hidden>暂无记忆。</p>
+          </div>
+        </div>
+      </section>
     </main>
   </div>
-
-  <dialog class="memory-dialog" id="memoryDialog" aria-labelledby="memoryDialogTitle">
-    <div class="memory-dialog__head">
-      <h2 id="memoryDialogTitle">记忆</h2>
-      <button type="button" class="icon-btn" id="memoryDialogClose" aria-label="关闭">
-        <svg class="icon" aria-hidden="true"><use href="#i-close"></use></svg>
-      </button>
-    </div>
-    <div class="memory-dialog__body">
-      <div class="memory-list" id="memoryList"></div>
-      <p class="empty-memory" id="emptyMemory" hidden>暂无记忆。</p>
-    </div>
-  </dialog>
 
   <dialog class="memory-dialog archive-dialog" id="archiveDialog" aria-labelledby="archiveDialogTitle">
     <div class="memory-dialog__head">
