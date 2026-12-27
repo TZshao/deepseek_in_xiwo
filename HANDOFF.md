@@ -5,7 +5,8 @@
 ## 部署与架构
 
 - 云端线上（2026-12-27 晚已恢复）：<http://114.116.250.240:29911/>，由 `dshrelay` 用户的 systemd user service `xiwo-cloud.service` 直接监听（HTTP，无 nginx/TLS）。入口 `/xiwo/report`、`/xiwo/admin/`、`/xiwo/update/`；平时没有 APK 下载页（测试用的 `xiwo-apk-download.service` 已停，`/` 404）。服务器目录 `/home/dshrelay/xiwo-cloud/`，数据在 `data/xiwo.sqlite3`，管理口令在本机忽略文件 `cloud/admin-token.txt`（服务器 `~/xiwo-cloud/xiwo.env`）。`/home/dshrelay/xiwo-download/` 还留着临时 1.0.4 APK 文件但不再提供服务。
-- 最新 Web bundle v10（update manifest version=10，含设置页余额查询、娱乐内容边界、会话管理、`\[...\]`/`\(...\)` 公式渲染、“记忆”独立页面（不再是弹窗）、全局字号 +1px）已发布，公网下载并 `verify_manifest.mjs` 通过（1,034,209 字节，SHA-256 `1fa49b460bc200c6af5dd2a69391bd97aff6559489806fa5541d1357b08a76bd`）；临时测试的 1.0.4 APK 在 `release/`，未发 GitHub Release。main 已 push 到 GitHub（3e6b032 起）。
+- 最新 Web bundle v11（update manifest version=11，含设置页余额查询、娱乐内容边界、会话管理、公式渲染、“记忆”独立页面、全局字号 +1px、问题反馈、按 key 用量、辅导默认 max）已发布，公网下载并 `verify_manifest.mjs` 通过（1,035,481 字节，SHA-256 `c5ee17968fc06e29bf4cd49aea932b39f9657a14d47fef8e4a60dc4b352cb04d`）；临时测试的 1.0.4 APK 在 `release/`，未发 GitHub Release。main 已 push 到 GitHub（40d18b5 起）。
+- 2026-12-27 晚已清空线上数据库（`log_events` 76、`usage_events` 30、`devices` 2 → 0）并 `VACUUM`；清后 `/xiwo/admin/api/summary?days=90` 的 requests/tokens/logs/devices 与 `/xiwo/admin/api/feedback` 均 0。
 - 正式前端在 `web/`：原生 HTML/CSS/JS，无构建步骤。`index.html` → `prompts.js` → `telemetry.js` → `app.js` → 本地 KaTeX。
 - 不是服务器单体，也没有转发口：聊天由浏览器直接请求 `https://api.deepseek.com`。会话、记忆、设置、API key 都存在当前浏览器的 IndexedDB（`xiwo-tutor` / `kv` / `state`）。
 - 可见对话仍不经过服务器；App 只额外上送诊断元数据和 token usage（不含正文/提示词/偏好/附件/key）。云端接收后台在 `cloud/xiwo_cloud.py`，管理页 `/xiwo/admin/`；线上直接监听 29911，并已启用 linger 保持 user service 跨重启自启。
@@ -40,6 +41,9 @@
 - 设置里的“系统提示词”现在显示实际发送的静态 system（不含每轮动态上下文）。
 - 用户偏好不变更 system 前缀；修改后只影响新的尾部用户级消息。偏好正文不显示在聊天气泡，也不上报。
 - `web/telemetry.js` 只调用受控的 `XIWO_TELEMETRY.log / usage / ready`；事件白名单避免带走 key 或正文。`app.js` 在 `init()` 末尾调 `XIWO_TELEMETRY.ready()`，安卓端以此作为新 Web 包启动验证。
+- 用量按 API key 分开（2026-12-27 晚）：`usage_events.mode` 的 `tutor` / `chat` 分别对应辅导 key / 聊天 key；`build_summary` 新增 `by_key` 数组（key_type、requests、prompt/completion/total/cache 命中/未命中/reasoning tokens、failed_requests、cache_hit_rate）。管理页新增“按 API key”表，用量明细列改为“Key / 模式”。目前只统计主对话 usage（聊天空首页起手建议本来就不上报 usage）。
+- 问题反馈（2026-12-27 晚）：设置 → 软件信息 → 彩蛋下方 `.about-feedback`（`#feedbackInput` 最多 300 字、`#feedbackSubmit`、`#feedbackCount`、`#feedbackStatus`）。提交调用 `XIWO_TELEMETRY.log("info", "feedback", { message })`，走已有原生队列 / `/xiwo/report` 落 `log_events` 的 `event='feedback'`，message 是反馈文本，envelope 自带版本与设备。10 秒冷却：按钮 disabled + 秒数倒计时，`localStorage["xiwo-feedback-cooldown-until"]` 跨刷新生效；空内容不发送。云端新增 `GET /xiwo/admin/api/feedback?days=&limit=` 与管理页“问题反馈”表，不改原生桥。
+- 思考强度默认值：`defaultEffortForMode(mode)` → tutor 是 `max`、chat 是 `high`；新建会话（init 空草稿、switchMode、新对话、归档/删除后的空草稿）和 `normalizeConversation` 无 effort 的旧数据都按模式取默认。**已保存该会话的 effort 不会被改**（旧的 high 仍是 high）。effort 菜单不再静态标“默认”；初始 HTML 的辅导空草稿标签是“最高”。
 - `window.XiwoHandleBack` 是安卓返回键在设置/软件信息/记忆/侧栏中的返回钩子，浏览器无影响。
 
 ## 提示词配置（重要）
@@ -62,6 +66,7 @@
 - 会话管理（2026-12-27 晚）：无头 Chrome（本地，模拟 3 个聊天 + 2 个辅导、2 条记忆）通过：改名计数 / 空名校验 / 当前与非当前会话改名；归档 active 自动切到最近剩余会话、归档非 active 不变、归档入口与计数；归档弹窗恢复和删除（含取消/确认）；删除 active 切到剩余会话；刷新后改名与 active 持久；辅导列表不受影响。
 - 公式 / 弹窗 / 字号（2026-12-27 晚 v9）：无头 Chrome 用含多行 `\[...\]`、单行 `\[...\]`、`\(x^2\)`、`$y$`、`$$` 块以及代码块内 `\[` 的模拟 assistant 消息验证：`.math-block`=3、`.katex-display`=4、`.katex`=6、0 个 `.katex-error`，正文无残留 `\[`，代码块内容原样。v9 的无头 Chrome 里 dialog 版记忆弹窗已居中且内容可见，但 W2 真机仍异常（随后 v10 改成独立记忆页）；body computed `font-size`=15px。
 - 记忆页（2026-12-27 晚 v10）：无头 Chrome（1000×1000 与 390×844）验证——旧 `#memoryDialog` 不存在，点 `#openMemory` 后 `#memoryView.is-active` 且 settings 不 active，2 条记忆正常渲染；`#memoryBack`、`XiwoHandleBack()`、`#openSettings` 都能切回 settings；删除一条记忆后页面保持打开并重渲染；1000 宽无横向溢出（记忆视图在主栏内 736 宽），390×844 宽正好 390 且不横向溢出。
+- v11（2026-12-27 晚）：无头 Chrome + 本地模拟 `/xiwo/report` 验证——旧辅导会话（effort=high）保留“高”，新辅导会话默认“最高”，聊天空草稿仍是“高”，切回空辅导仍是“最高”。反馈在彩蛋下方；空内容不发送；300 字截断计数；提交后清空输入、按钮 disabled 并显示倒计时、`feedbackStatus` 为“已提交”，上报事件 `event=feedback`、`message` 正确、带版本字段；冷却中再点不产生第二条；刷新后冷却仍在，10 秒后按钮恢复并可再次提交。Python 临时库验证 `by_key` 的 tutor/chat 分别为 120/230 tokens、命中率 0.6/0.1；`list_feedback` 能取到 feedback 日志。线上数据库已清空（见上）。
 
 ## 安卓版与云端：已实现（需真机验收）
 
@@ -84,6 +89,7 @@
 
 ## 约束 / 不要重新引入的坑
 
+- **应用已经发版（2026-12-27）：** 以后默认只通过签名 Web bundle 内部更新（改 `web/` → `cloud/publish_web.py` → 上传 manifest/bundle）。不要默认重建或发布 APK；凡需要重装 APP 的功能（Android 原生 Java、权限、包名、图标、minSdk 等）必须先提醒用户并确认后再做。
 - 对外应用名统一是 **DeepSeek Learn**（安卓桌面名、网页 title、About、后台标题）；`xiwo` / `cn.xiwo.learning` / `xiwo_preferences` 只是历史内部标识和协议键，不要为了改品牌去改它们，否则会断开既有 IndexedDB、签名公钥路径和偏好消息兼容。
 - 提示词不再写学生性别；语气、回复风格和人设由用户偏好决定，不写回系统/模式默认提示词。普通角色扮演仍允许（不得涉及娱乐作品或越界内容），低俗成人向角色扮演、极端主义和漫画/动画/小说/同人/电影/电视剧等娱乐内容边界放在固定 `system.safety`，不要再放回可改的默认聊天提示词。
 - 思考始终开；只留低/高/最高。不要温度控件。

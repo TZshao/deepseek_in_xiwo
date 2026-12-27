@@ -101,6 +101,11 @@
         <article class="card"><div class="card__label">输出 tokens</div><div class="card__value" id="cCompletion">—</div><div class="card__hint" id="hCompletion"></div></article>
       </section>
 
+      <section class="panel">
+        <div class="panel__head"><h2>按 API key</h2><span class="hint">辅导 / 聊天两种 key 分开统计</span></div>
+        <div class="table-wrap"><table id="keyTable"></table></div>
+      </section>
+
       <div class="grid">
         <section class="panel">
           <div class="panel__head"><h2>按模型</h2><span class="hint" id="rangeHint"></span></div>
@@ -130,6 +135,11 @@
         <div class="panel__head"><h2>最近用量</h2><span class="hint">最多显示最近 100 条</span></div>
         <div class="table-wrap"><table id="usageTable"></table></div>
       </section>
+
+      <section class="panel">
+        <div class="panel__head"><h2>问题反馈</h2><span class="hint">来自软件信息页 · 最多显示最近 100 条</span></div>
+        <div class="table-wrap"><table id="feedbackTable"></table></div>
+      </section>
     </div>
   </main>
 
@@ -151,6 +161,8 @@
       function num(value) { const n = Number(value); return Number.isFinite(n) ? numberFormat.format(n) : "0"; }
       function time(value) { const date = new Date(Number(value)); return Number.isFinite(date.getTime()) ? timeFormat.format(date) : dash; }
       function pct(value) { return value == null ? dash : (Number(value) * 100).toFixed(1) + "%"; }
+      const keyLabels = { tutor: "辅导 key", chat: "聊天 key", unknown: "未知" };
+      function keyName(value) { return keyLabels[value] || value || "未知"; }
       function status(text, error) { const el = $("#status"); el.textContent = text; el.classList.toggle("is-error", Boolean(error)); }
       function emptyRow(columns, text) { return `<tr><td colspan="${columns}" class="empty">${esc(text)}</td></tr>`; }
       function levelPill(level) { return `<span class="pill pill--${esc(level)}">${esc(level)}</span>`; }
@@ -184,6 +196,9 @@
           (summary.by_model.length ? summary.by_model.map((row) => `<tr><td>${esc(row.model)}</td><td class="num">${num(row.requests)}</td><td class="num">${num(row.prompt_tokens)}</td><td class="num">${num(row.completion_tokens)}</td><td class="num">${num(row.cache_hit_tokens)}</td><td class="num">${num(row.total_tokens)}</td></tr>`).join("") : emptyRow(6, "暂无用量")) + `</tbody>`;
         $("#dayTable").innerHTML = `<thead><tr><th>日期</th><th class="num">请求</th><th class="num">缓存命中</th><th class="num">总计</th></tr></thead><tbody>` +
           (summary.by_day.length ? summary.by_day.map((row) => `<tr><td>${esc(row.day)}</td><td class="num">${num(row.requests)}</td><td class="num">${num(row.cache_hit_tokens)}</td><td class="num">${num(row.total_tokens)}</td></tr>`).join("") : emptyRow(4, "暂无数据")) + `</tbody>`;
+        const byKey = summary.by_key || [];
+        $("#keyTable").innerHTML = `<thead><tr><th>API key</th><th class="num">请求</th><th class="num">输入</th><th class="num">输出</th><th class="num">缓存命中</th><th class="num">总计</th><th class="num">命中率</th><th class="num">失败</th></tr></thead><tbody>` +
+          (byKey.length ? byKey.map((row) => `<tr><td>${esc(keyName(row.key_type))}</td><td class="num">${num(row.requests)}</td><td class="num">${num(row.prompt_tokens)}</td><td class="num">${num(row.completion_tokens)}</td><td class="num">${num(row.cache_hit_tokens)}</td><td class="num">${num(row.total_tokens)}</td><td class="num">${pct(row.cache_hit_rate)}</td><td class="num">${num(row.failed_requests)}</td></tr>`).join("") : emptyRow(8, "暂无用量")) + `</tbody>`;
       }
       function renderLogs(payload) {
         const items = payload.items || [];
@@ -195,8 +210,13 @@
       }
       function renderUsage(payload) {
         const items = payload.items || [];
-        $("#usageTable").innerHTML = `<thead><tr><th>时间</th><th>模型</th><th>模式</th><th>状态</th><th class="num">输入</th><th class="num">输出</th><th class="num">缓存命中</th><th class="num">推理</th><th class="num">总计</th><th class="num">耗时</th></tr></thead><tbody>` +
-          (items.length ? items.map((row) => `<tr><td class="mono" style="white-space:nowrap">${esc(time(row.ts))}</td><td>${esc(row.model || dash)}</td><td>${esc((row.mode || "") + (row.effort ? " · " + row.effort : ""))}</td><td><span class="pill ${row.status === "done" ? "pill--info" : "pill--warn"}">${esc(row.status || dash)}</span></td><td class="num">${num(row.prompt_tokens)}</td><td class="num">${num(row.completion_tokens)}</td><td class="num">${row.has_usage ? num(row.cache_hit_tokens) : dash}</td><td class="num">${row.has_usage ? num(row.reasoning_tokens) : dash}</td><td class="num">${num(row.total_tokens)}</td><td class="num">${num(row.duration_ms)} ms</td></tr>`).join("") : emptyRow(10, "暂无用量明细")) + `</tbody>`;
+        $("#usageTable").innerHTML = `<thead><tr><th>时间</th><th>模型</th><th>Key / 模式</th><th>状态</th><th class="num">输入</th><th class="num">输出</th><th class="num">缓存命中</th><th class="num">推理</th><th class="num">总计</th><th class="num">耗时</th></tr></thead><tbody>` +
+          (items.length ? items.map((row) => `<tr><td class="mono" style="white-space:nowrap">${esc(time(row.ts))}</td><td>${esc(row.model || dash)}</td><td>${esc(keyName(row.mode) + (row.effort ? " · " + row.effort : ""))}</td><td><span class="pill ${row.status === "done" ? "pill--info" : "pill--warn"}">${esc(row.status || dash)}</span></td><td class="num">${num(row.prompt_tokens)}</td><td class="num">${num(row.completion_tokens)}</td><td class="num">${row.has_usage ? num(row.cache_hit_tokens) : dash}</td><td class="num">${row.has_usage ? num(row.reasoning_tokens) : dash}</td><td class="num">${num(row.total_tokens)}</td><td class="num">${num(row.duration_ms)} ms</td></tr>`).join("") : emptyRow(10, "暂无用量明细")) + `</tbody>`;
+      }
+      function renderFeedback(payload) {
+        const items = payload.items || [];
+        $("#feedbackTable").innerHTML = `<thead><tr><th>时间</th><th>设备 / 版本</th><th>反馈内容</th></tr></thead><tbody>` +
+          (items.length ? items.map((row) => `<tr><td class="mono" style="white-space:nowrap">${esc(time(row.ts))}</td><td class="mono">${esc((row.device_id || "").slice(-12))}<br>${esc(row.platform || "")} ${esc(row.app_version || "")} / w${esc(row.web_version || "")}</td><td>${msg(row.message)}</td></tr>`).join("") : emptyRow(3, "暂无反馈")) + `</tbody>`;
       }
       async function load() {
         if (!token) { status("请输入管理口令"); return; }
@@ -206,16 +226,18 @@
         const days = $("#days").value;
         const level = $("#logLevel").value;
         try {
-          const [summary, logs, usage] = await Promise.all([
+          const [summary, logs, usage, feedback] = await Promise.all([
             api(`/summary?days=${encodeURIComponent(days)}`),
             api(`/logs?days=${encodeURIComponent(days)}&level=${encodeURIComponent(level)}&limit=100`),
-            api(`/usage?days=${encodeURIComponent(days)}&limit=100`)
+            api(`/usage?days=${encodeURIComponent(days)}&limit=100`),
+            api(`/feedback?days=${encodeURIComponent(days)}&limit=100`)
           ]);
           $("#loginCard").hidden = true;
           $("#dashboard").hidden = false;
           renderSummary(summary);
           renderLogs(logs);
           renderUsage(usage);
+          renderFeedback(feedback);
           try { sessionStorage.setItem("xiwo_admin_token", token); } catch (error) { /* ignore */ }
           status("已更新 · " + new Date(summary.generated_at).toLocaleTimeString("zh-CN", { hour12: false }));
         } catch (error) {

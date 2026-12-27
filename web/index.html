@@ -112,7 +112,7 @@
                   <svg class="icon" aria-hidden="true"><use href="#i-plus"></use></svg><span>图片 / 文件</span>
                 </button>
                 <button type="button" class="composer-action" id="effortButton" aria-haspopup="menu" aria-expanded="false" aria-controls="effortMenu">
-                  <span>思考 · <span id="effortLabel">高</span></span>
+                  <span>思考 · <span id="effortLabel">最高</span></span>
                   <svg class="icon" aria-hidden="true"><use href="#i-chevron-down"></use></svg>
                 </button>
                 <button type="button" class="composer-action" id="tutorStyleButton" aria-haspopup="menu" aria-expanded="false" aria-controls="tutorStyleMenu">
@@ -141,11 +141,11 @@
                 <span class="menu-option__copy"><strong>低</strong></span>
                 <svg class="icon menu-option__check" aria-hidden="true"><use href="#i-check"></use></svg>
               </button>
-              <button type="button" class="menu-option control-option is-selected" role="menuitemradio" aria-checked="true" data-effort="high">
-                <span class="menu-option__copy"><strong>高</strong><small>默认</small></span>
+              <button type="button" class="menu-option control-option" role="menuitemradio" aria-checked="false" data-effort="high">
+                <span class="menu-option__copy"><strong>高</strong></span>
                 <svg class="icon menu-option__check" aria-hidden="true"><use href="#i-check"></use></svg>
               </button>
-              <button type="button" class="menu-option control-option" role="menuitemradio" aria-checked="false" data-effort="max">
+              <button type="button" class="menu-option control-option is-selected" role="menuitemradio" aria-checked="true" data-effort="max">
                 <span class="menu-option__copy"><strong>最高</strong></span>
                 <svg class="icon menu-option__check" aria-hidden="true"><use href="#i-check"></use></svg>
               </button>
@@ -366,6 +366,21 @@
             </div>
 
             <div class="about-easter" id="easterCount" hidden>「哥」× <span id="easterCountNum">0</span></div>
+
+            <section class="about-feedback" aria-labelledby="feedbackTitle">
+              <div class="about-feedback__head">
+                <h3 id="feedbackTitle">问题反馈</h3>
+                <span class="about-feedback__hint">会附带版本与设备信息</span>
+              </div>
+              <textarea id="feedbackInput" rows="3" maxlength="300" placeholder="描述遇到的问题或建议…"></textarea>
+              <div class="about-feedback__foot">
+                <span class="about-feedback__count" id="feedbackCount">0/300</span>
+                <button type="button" class="button button--dark" id="feedbackSubmit">提交反馈</button>
+              </div>
+              <p class="about-feedback__status" id="feedbackStatus" role="status" aria-live="polite"></p>
+              <p class="about-feedback__note">请勿填写 API key、密码等敏感信息。</p>
+            </section>
+
             <button type="button" class="text-button about-back" id="aboutBackBottom">
               <svg class="icon" aria-hidden="true"><use href="#i-arrow-left"></use></svg>返回设置
             </button>

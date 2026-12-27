@@ -23,11 +23,17 @@
     totalChars: 4000
   };
   const CHAT_STARTER_MEMORY_LIMIT = 30;
+  const FEEDBACK_MAX_LENGTH = 300;
+  const FEEDBACK_COOLDOWN_MS = 10000;
+  const FEEDBACK_COOLDOWN_KEY = "xiwo-feedback-cooldown-until";
   const DEFAULT_USER_PREFERENCES = String(PROMPTS.defaultUserPreferences || "").trim().slice(0, USER_PREF_MAX_LENGTH);
   const DEFAULT_TUTOR_PROMPT = PROMPTS.defaultTutorPrompt;
   const DEFAULT_CHAT_PROMPT = PROMPTS.defaultChatPrompt;
   const EFFORT_VALUES = ["low", "high", "max"];
   const EFFORT_LABELS = { low: "低", high: "高", max: "最高" };
+  function defaultEffortForMode(mode) {
+    return mode === "tutor" ? "max" : "high";
+  }
   const TUTOR_STYLE_LABELS = { guide: "引导", answer: "答题" };
   const TUTOR_MEMORY_PATTERN = /(成绩|分数|排名|考试|月考|期中|期末|小测|测验|模拟考|高考|中考|学考|及格|满分|失分|错题|错因|薄弱|弱项|强项|擅长|知识点|考点|学科|科目|数学|语文|英语|物理|化学|生物|历史|地理|政治|导数|函数|几何|代数|概率|统计|方程|不等式|数列|三角|向量|微积分|单词|语法|作文|阅读|文言文|古诗|背诵|默写|复习|预习|练习|刷题|作业|题目|题型|选择题|填空题|解答题|公式|定理|概念|定义|计算|换元|变量|解题|思路|上课|听课|笔记|教材|课本|课程|学习|学业|老师讲|参考答案|答案|分步|讲法|提示|先自己想|负号|变号|运算|因式分解|配方|单调|最值|定义域|值域|根号|对数|指数函数|切线|斜率|圆心|半径|周长|面积|体积|角度|证明|推导|演算|验算|图像|图象|区间|分类讨论|含参|未知数|表达式|代数式|系数|常数|性质|辅助线|审题|检验)/;
 
@@ -124,6 +130,10 @@
     aboutVersion: $("#aboutVersion"),
     aboutBuild: $("#aboutBuild"),
     settingsVersion: $("#settingsVersion"),
+    feedbackInput: $("#feedbackInput"),
+    feedbackCount: $("#feedbackCount"),
+    feedbackSubmit: $("#feedbackSubmit"),
+    feedbackStatus: $("#feedbackStatus"),
     userPreferences: $("#userPreferences"),
     savePreferences: $("#savePreferences"),
     recentSnippetsToggle: $("#recentSnippetsToggle"),
@@ -189,6 +199,8 @@
   let conversationActionId = "";
   let conversationRenameId = "";
   let conversationDeleteId = "";
+  let feedbackCooldownUntil = 0;
+  let feedbackCooldownTimer = 0;
 
   /* ---------- General helpers ---------- */
 
@@ -428,7 +440,7 @@
     const now = Date.now();
     const createdAt = Number.isFinite(conversation.createdAt) ? conversation.createdAt : now;
     const updatedAt = Number.isFinite(conversation.updatedAt) ? conversation.updatedAt : createdAt;
-    const effort = EFFORT_VALUES.includes(conversation.effort) ? conversation.effort : "high";
+    const effort = EFFORT_VALUES.includes(conversation.effort) ? conversation.effort : defaultEffortForMode(conversation.mode);
     const tutorStyle = conversation.tutorStyle === "answer" ? "answer" : "guide";
     messages.forEach((message) => {
       if (message.role === "assistant" && !message.effort) message.effort = effort;
@@ -1067,7 +1079,7 @@
     if (wasActive) {
       const remaining = sortedConversations(mode);
       state.activeIds[mode] = remaining.length ? remaining[0].id : null;
-      if (!remaining.length) draftControls = { effort: "high", tutorStyle: "guide" };
+      if (!remaining.length) draftControls = { effort: defaultEffortForMode(mode), tutorStyle: "guide" };
       clearPendingAttachments();
       resetComposerInput();
     }
@@ -1105,7 +1117,7 @@
     if (wasActive) {
       const remaining = sortedConversations(mode);
       state.activeIds[mode] = remaining.length ? remaining[0].id : null;
-      if (!remaining.length) draftControls = { effort: "high", tutorStyle: "guide" };
+      if (!remaining.length) draftControls = { effort: defaultEffortForMode(mode), tutorStyle: "guide" };
       clearPendingAttachments();
       resetComposerInput();
     }
@@ -2185,7 +2197,7 @@
     const conversation = activeConversation();
     if (!conversation) return draftControls;
     return {
-      effort: EFFORT_VALUES.includes(conversation.effort) ? conversation.effort : "high",
+      effort: EFFORT_VALUES.includes(conversation.effort) ? conversation.effort : defaultEffortForMode(conversation.mode),
       tutorStyle: conversation.tutorStyle === "answer" ? "answer" : "guide"
     };
   }
@@ -2932,7 +2944,7 @@
     const body = {
       model: state.settings.modelId,
       messages,
-      reasoning_effort: conversation.effort || "high",
+      reasoning_effort: conversation.effort || defaultEffortForMode(conversation.mode),
       stream: true,
       stream_options: { include_usage: true }
     };
@@ -3131,7 +3143,7 @@
         durationMs,
         model: state.settings.modelId,
         mode,
-        effort: conversation.effort || "high",
+        effort: conversation.effort || defaultEffortForMode(conversation.mode),
         status,
         finishReason,
         usage: assistant.usage && typeof assistant.usage === "object" ? assistant.usage : null
@@ -3140,7 +3152,7 @@
         requestId: gen.requestId,
         model: state.settings.modelId,
         mode,
-        effort: conversation.effort || "high",
+        effort: conversation.effort || defaultEffortForMode(conversation.mode),
         status,
         finishReason,
         httpStatus: gen.httpStatus || 0,
@@ -3242,7 +3254,7 @@
       title: mode === "chat" ? (text ? shorten(text, 14) : "图片 / 文件") : "新对话",
       needsTitle: true,
       archived: false,
-      effort: EFFORT_VALUES.includes(draftControls.effort) ? draftControls.effort : "high",
+      effort: EFFORT_VALUES.includes(draftControls.effort) ? draftControls.effort : defaultEffortForMode(mode),
       tutorStyle: draftControls.tutorStyle === "answer" ? "answer" : "guide",
       createdAt: now,
       updatedAt: now,
@@ -3325,7 +3337,7 @@
       truncated: false,
       toolEvents: [],
       tutorKind,
-      effort: conversation.effort || "high",
+      effort: conversation.effort || defaultEffortForMode(conversation.mode),
       createdAt: now
     };
     conversation.messages.push(assistant);
@@ -3539,6 +3551,75 @@
         ui.aboutBuild.hidden = true;
       }
     }
+  }
+
+  /* ---------- About feedback ---------- */
+
+  function updateFeedbackCount() {
+    if (ui.feedbackCount) ui.feedbackCount.textContent = `${ui.feedbackInput.value.length}/${FEEDBACK_MAX_LENGTH}`;
+  }
+
+  function feedbackCooldownLeft() {
+    return Math.max(0, feedbackCooldownUntil - Date.now());
+  }
+
+  function syncFeedbackButton() {
+    if (!ui.feedbackSubmit) return;
+    const left = feedbackCooldownLeft();
+    if (left > 0) {
+      ui.feedbackSubmit.disabled = true;
+      ui.feedbackSubmit.textContent = `${Math.ceil(left / 1000)} 秒后可再提交`;
+    } else {
+      ui.feedbackSubmit.disabled = false;
+      ui.feedbackSubmit.textContent = "提交反馈";
+    }
+  }
+
+  function scheduleFeedbackCooldownTick() {
+    if (feedbackCooldownTimer) {
+      window.clearTimeout(feedbackCooldownTimer);
+      feedbackCooldownTimer = 0;
+    }
+    if (feedbackCooldownLeft() <= 0) {
+      feedbackCooldownUntil = 0;
+      try { window.localStorage.removeItem(FEEDBACK_COOLDOWN_KEY); } catch (error) { /* ignore */ }
+      syncFeedbackButton();
+      return;
+    }
+    syncFeedbackButton();
+    feedbackCooldownTimer = window.setTimeout(scheduleFeedbackCooldownTick, 250);
+  }
+
+  function initFeedbackCooldown() {
+    let stored = 0;
+    try { stored = Number(window.localStorage.getItem(FEEDBACK_COOLDOWN_KEY)) || 0; } catch (error) { stored = 0; }
+    if (stored > Date.now()) feedbackCooldownUntil = stored;
+    if (feedbackCooldownUntil > Date.now()) scheduleFeedbackCooldownTick();
+    else syncFeedbackButton();
+    updateFeedbackCount();
+  }
+
+  function submitFeedback() {
+    if (feedbackCooldownLeft() > 0) return;
+    const text = String(ui.feedbackInput.value || "").replace(/\s+/g, " ").trim().slice(0, FEEDBACK_MAX_LENGTH);
+    if (!text) {
+      showToast("请先写下反馈内容");
+      ui.feedbackInput.focus();
+      return;
+    }
+    if (!window.XIWO_TELEMETRY || typeof window.XIWO_TELEMETRY.log !== "function") {
+      showToast("反馈暂时无法发送");
+      return;
+    }
+    window.XIWO_TELEMETRY.log("info", "feedback", { message: text });
+    ui.feedbackInput.value = "";
+    updateFeedbackCount();
+    feedbackCooldownUntil = Date.now() + FEEDBACK_COOLDOWN_MS;
+    try { window.localStorage.setItem(FEEDBACK_COOLDOWN_KEY, String(feedbackCooldownUntil)); } catch (error) { /* ignore */ }
+    scheduleFeedbackCooldownTick();
+    if (ui.feedbackStatus) ui.feedbackStatus.textContent = "已提交，感谢你的反馈。";
+    showToast("反馈已提交");
+    announce("反馈已提交，感谢你的反馈");
   }
 
   function syncParentUI() {
@@ -3878,7 +3959,7 @@
     if (activeGen) interruptActiveGeneration();
     lockParentSilently();
     state.activeMode = mode;
-    if (!activeConversation()) draftControls = { effort: "high", tutorStyle: "guide" };
+    if (!activeConversation()) draftControls = { effort: defaultEffortForMode(mode), tutorStyle: "guide" };
     clearPendingAttachments();
     resetComposerInput();
     currentView = "conversation";
@@ -3921,7 +4002,7 @@
     if (activeGen) interruptActiveGeneration();
     lockParentSilently();
     state.activeIds[state.activeMode] = null;
-    draftControls = { effort: "high", tutorStyle: "guide" };
+    draftControls = { effort: defaultEffortForMode(state.activeMode), tutorStyle: "guide" };
     clearPendingAttachments();
     resetComposerInput();
     currentView = "conversation";
@@ -4059,6 +4140,13 @@
   ui.openAbout.addEventListener("click", openAbout);
   ui.aboutBack.addEventListener("click", returnToSettings);
   ui.aboutBackBottom.addEventListener("click", returnToSettings);
+  ui.feedbackInput.addEventListener("input", () => {
+    if (ui.feedbackInput.value.length > FEEDBACK_MAX_LENGTH) {
+      ui.feedbackInput.value = ui.feedbackInput.value.slice(0, FEEDBACK_MAX_LENGTH);
+    }
+    updateFeedbackCount();
+  });
+  ui.feedbackSubmit.addEventListener("click", submitFeedback);
 
   ui.messages.addEventListener("click", (event) => {
     const button = event.target.closest("[data-suggestion]");
@@ -4427,6 +4515,7 @@
       saved = null;
     }
     state = normalizeState(saved);
+    draftControls = { effort: defaultEffortForMode(state.activeMode), tutorStyle: "guide" };
 
     ui.app.hidden = false;
     ui.appLoading.hidden = true;
@@ -4437,6 +4526,7 @@
     resetComposerInput();
     loadParentForm();
     loadUserPreferencesForm();
+    initFeedbackCooldown();
     renderAppInfo();
 
     const firstRun = !state.settings.tutorKey.trim() && !state.settings.chatKey.trim();

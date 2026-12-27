@@ -2,6 +2,8 @@
 
 面向 **希沃 W2（Android 10 / API 29）** 的轻量原生壳。纯 Java + Android SDK，不依赖 AndroidX、Compose、OkHttp 或第三方 JS/网络库。Web 资源来自 `../web/`，由 Gradle 构建时同步进 APK，不复制第二份源码。
 
+> **发版约定（2026-12-27）：** 应用已发版，后续默认只改 `web/` 走签名 Web bundle 内部更新；需要重装 APP 的原生功能（Java、权限、包名、图标、minSdk 等）必须先提醒用户并得到确认，不要默认构建新 APK。
+
 ## 构建
 
 前置：JDK 17+、Android SDK Platform 35 与 Build Tools 35、可执行 `gradlew.bat`。
@@ -22,10 +24,10 @@ cd D:\deepseek\deepseek_in_xiwo\android
 | 参数 | 默认 | 说明 |
 | --- | --- | --- |
 | `xiwoReportToken` | 空 | 可选上报头 `X-Xiwo-Report-Token`。与服务端 `XIWO_REPORT_TOKEN` 一致；这是防滥用标记，不是秘密的替代品。 |
-| `xiwoBundledWebVersion` | `8` | APK 内置 `web/` 对应的整数版本（1.0.4 内置 Web v8，云端最新 v10 可内部更新）。APK 内置了更新的 Web 资源时要递增；云端 bundle 必须大于当前 active 与 badVersion 才会安装。 |
+| `xiwoBundledWebVersion` | `8` | APK 内置 `web/` 对应的整数版本（1.0.4 内置 Web v8，云端最新 v11 可内部更新）。APK 内置了更新的 Web 资源时要递增；云端 bundle 必须大于当前 active 与 badVersion 才会安装。 |
 
 云端根地址已写死在 [`app/build.gradle`](app/build.gradle)：`http://114.116.250.240:29911/xiwo`，不再由 `-PxiwoCloudBaseUrl` 覆盖；更新读 `<base>/update/manifest.json`，上报发 `<base>/report`。改地址要同时改 gradle 常量和 `res/xml/network_security_config.xml`。
-云端 2026-12-27 已上线并发布签名 Web bundle v10（manifest version=10），旧 APK 下载页已删除；已装且 active<10 的客户端可走自动更新。
+云端 2026-12-27 已上线并发布签名 Web bundle v11（manifest version=11），旧 APK 下载页已删除；已装且 active<11 的客户端可走自动更新。
 
 默认 HTTP 例外只在 `res/xml/network_security_config.xml` 对 `114.116.250.240`、`10.0.2.2`、`127.0.0.1`、`localhost` 放开；其他地址使用 HTTP 会被系统拦截。改到其他域名请配 HTTPS，不要全局放开明文。
 

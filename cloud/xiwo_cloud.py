@@ -16,6 +16,7 @@ Routes (prefix /xiwo):
   GET  /xiwo/admin/api/summary?days=7  (Authorization: Bearer <admin token>)
   GET  /xiwo/admin/api/logs?days=7&level=error&limit=100
   GET  /xiwo/admin/api/usage?days=7&limit=100
+  GET  /xiwo/admin/api/feedback?days=7&limit=100
 
 Reports are metadata only; the server never needs API keys or conversation text.
 Set XIWO_REPORT_TOKEN (and build the APK with -PxiwoReportToken=...) to require
@@ -379,6 +380,29 @@ def build_summary(db_path: Path, days: int = 7) -> dict:
                 (since,),
             )
         ]
+        by_key = [
+            dict(row)
+            for row in connection.execute(
+                """
+                SELECT CASE WHEN mode IN ('tutor', 'chat') THEN mode ELSE 'unknown' END AS key_type,
+                       COUNT(*) AS requests,
+                       COALESCE(SUM(prompt_tokens), 0) AS prompt_tokens,
+                       COALESCE(SUM(completion_tokens), 0) AS completion_tokens,
+                       COALESCE(SUM(total_tokens), 0) AS total_tokens,
+                       COALESCE(SUM(cache_hit_tokens), 0) AS cache_hit_tokens,
+                       COALESCE(SUM(cache_miss_tokens), 0) AS cache_miss_tokens,
+                       COALESCE(SUM(reasoning_tokens), 0) AS reasoning_tokens,
+                       COALESCE(SUM(CASE WHEN status != 'done' THEN 1 ELSE 0 END), 0) AS failed_requests
+                FROM usage_events WHERE ts >= ?
+                GROUP BY key_type
+                ORDER BY CASE key_type WHEN 'tutor' THEN 0 WHEN 'chat' THEN 1 ELSE 2 END
+                """,
+                (since,),
+            )
+        ]
+        for row in by_key:
+            cache_total = row["cache_hit_tokens"] + row["cache_miss_tokens"]
+            row["cache_hit_rate"] = round(row["cache_hit_tokens"] / cache_total, 4) if cache_total > 0 else None
         by_day = [
             dict(row)
             for row in connection.execute(
@@ -405,6 +429,7 @@ def build_summary(db_path: Path, days: int = 7) -> dict:
             "totals": totals,
             "logs": dict(logs),
             "devices": devices,
+            "by_key": by_key,
             "by_model": by_model,
             "by_day": by_day,
         }
@@ -449,6 +474,29 @@ def list_usage(db_path: Path, days: int, limit: int = 100) -> list:
             dict(row)
             for row in connection.execute(
                 "SELECT * FROM usage_events WHERE ts >= ? ORDER BY ts DESC, received_at DESC LIMIT ?",
+                (since, limit),
+            )
+        ]
+    finally:
+        connection.close()
+
+
+def list_feedback(db_path: Path, days: int, limit: int = 100) -> list:
+    days = max(1, min(90, int(days)))
+    limit = max(1, min(500, int(limit)))
+    since = now_ms() - days * 86_400_000
+    connection = connect_db(db_path)
+    try:
+        return [
+            dict(row)
+            for row in connection.execute(
+                """
+                SELECT id, ts, received_at, device_id, session_id, platform, app_version,
+                       app_version_code, web_version, message
+                FROM log_events
+                WHERE event = 'feedback' AND ts >= ?
+                ORDER BY ts DESC, received_at DESC LIMIT ?
+                """,
                 (since, limit),
             )
         ]
@@ -599,6 +647,8 @@ class CloudHandler(BaseHTTPRequestHandler):
                 payload = {"ok": True, "items": list_logs(self.config.db_path, days, level, limit)}
             elif path == "/xiwo/admin/api/usage":
                 payload = {"ok": True, "items": list_usage(self.config.db_path, days, limit)}
+            elif path == "/xiwo/admin/api/feedback":
+                payload = {"ok": True, "items": list_feedback(self.config.db_path, days, limit)}
             else:
                 self._send_error(404, "not found")
                 return
