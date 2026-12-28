@@ -5,11 +5,11 @@
 ## 部署与架构
 
 - 云端线上（2026-12-27 晚已恢复）：<http://114.116.250.240:29911/>，由 `dshrelay` 用户的 systemd user service `xiwo-cloud.service` 直接监听（HTTP，无 nginx/TLS）。入口 `/xiwo/report`、`/xiwo/admin/`、`/xiwo/update/`；平时没有 APK 下载页（测试用的 `xiwo-apk-download.service` 已停，`/` 404）。服务器目录 `/home/dshrelay/xiwo-cloud/`，数据在 `data/xiwo.sqlite3`，管理口令在本机忽略文件 `cloud/admin-token.txt`（服务器 `~/xiwo-cloud/xiwo.env`）。`/home/dshrelay/xiwo-download/` 还留着临时 1.0.4 APK 文件但不再提供服务。
-- 最新 Web bundle v11（update manifest version=11，含设置页余额查询、娱乐内容边界、会话管理、公式渲染、“记忆”独立页面、全局字号 +1px、问题反馈、按 key 用量、辅导默认 max）已发布，公网下载并 `verify_manifest.mjs` 通过（1,035,481 字节，SHA-256 `c5ee17968fc06e29bf4cd49aea932b39f9657a14d47fef8e4a60dc4b352cb04d`）；临时测试的 1.0.4 APK 在 `release/`，未发 GitHub Release。main 已 push 到 GitHub（40d18b5 起）。
+- 最新 Web bundle v12（update manifest version=12；在 v11 全部功能上新增聊天每轮隐藏 `topics` 话题标签/云端词云、两个家长提示词的静默分片上报与后台只读表、开发者信息改为“你哥 & DeepSeek”）已发布，`verify_manifest.mjs` 通过（1,031,603 字节，SHA-256 `eaa1092e7a74c9071a3b55015cb8a70fe52f5da9c63c9dfb552c806a3f644192`）；线上 `xiwo_cloud.py`/`admin.html` 已同步更新并重启，`healthz` 200、manifest version=12、新增管理 API 200（无口令 401）。前一个 v11 为 1,035,481 字节，SHA-256 `c5ee17968fc06e29bf4cd49aea932b39f9657a14d47fef8e4a60dc4b352cb04d`。临时测试的 1.0.4 APK 在 `release/`，未发 GitHub Release。main 已 push 到 GitHub（40d18b5 起）。
 - 2026-12-27 晚已清空线上数据库（`log_events` 76、`usage_events` 30、`devices` 2 → 0）并 `VACUUM`；清后 `/xiwo/admin/api/summary?days=90` 的 requests/tokens/logs/devices 与 `/xiwo/admin/api/feedback` 均 0。
 - 正式前端在 `web/`：原生 HTML/CSS/JS，无构建步骤。`index.html` → `prompts.js` → `telemetry.js` → `app.js` → 本地 KaTeX。
 - 不是服务器单体，也没有转发口：聊天由浏览器直接请求 `https://api.deepseek.com`。会话、记忆、设置、API key 都存在当前浏览器的 IndexedDB（`xiwo-tutor` / `kv` / `state`）。
-- 可见对话仍不经过服务器；App 只额外上送诊断元数据和 token usage（不含正文/提示词/偏好/附件/key）。云端接收后台在 `cloud/xiwo_cloud.py`，管理页 `/xiwo/admin/`；线上直接监听 29911，并已启用 linger 保持 user service 跨重启自启。
+- 可见对话仍不经过服务器；App 额外上送诊断元数据、token usage、聊天话题标签和两个家长可编辑提示词的全文（不上送对话正文、我的偏好、附件或 key）。云端接收后台在 `cloud/xiwo_cloud.py`，管理页 `/xiwo/admin/`；线上直接监听 29911，并已启用 linger 保持 user service 跨重启自启。
 - 安卓壳在 `android/`，包名 `cn.xiwo.learning`，`minSdk 29` / Android 10 为 W2 目标；Web 资源经 `WebAssetServer` 从 app 私有目录提供，不依赖线上 29911 页面。
 - 云端更新发布器 `cloud/publish_web.py` 写 `cloud/public/update/manifest.json` 与 `bundles/xiwo-web-N.zip`；app 公钥在 `android/app/src/main/assets/xiwo_web_public_key.pem`，私钥在 git 忽略的 `cloud/keys/xiwo-web-signing-private.pem`。
 - `demo/` 只是早期布局稿。
@@ -45,6 +45,17 @@
 - 问题反馈（2026-12-27 晚）：设置 → 软件信息 → 彩蛋下方 `.about-feedback`（`#feedbackInput` 最多 300 字、`#feedbackSubmit`、`#feedbackCount`、`#feedbackStatus`）。提交调用 `XIWO_TELEMETRY.log("info", "feedback", { message })`，走已有原生队列 / `/xiwo/report` 落 `log_events` 的 `event='feedback'`，message 是反馈文本，envelope 自带版本与设备。10 秒冷却：按钮 disabled + 秒数倒计时，`localStorage["xiwo-feedback-cooldown-until"]` 跨刷新生效；空内容不发送。云端新增 `GET /xiwo/admin/api/feedback?days=&limit=` 与管理页“问题反馈”表，不改原生桥。
 - 思考强度默认值：`defaultEffortForMode(mode)` → tutor 是 `max`、chat 是 `high`；新建会话（init 空草稿、switchMode、新对话、归档/删除后的空草稿）和 `normalizeConversation` 无 effort 的旧数据都按模式取默认。**已保存该会话的 effort 不会被改**（旧的 high 仍是 high）。effort 菜单不再静态标“默认”；初始 HTML 的辅导空草稿标签是“最高”。
 - `window.XiwoHandleBack` 是安卓返回键在设置/软件信息/记忆/侧栏中的返回钩子，浏览器无影响。
+
+## 2026-12-27 深夜：聊天话题标签 + 家长提示词上报
+
+- **话题标签（仅聊天模式）**：`prompts.js` 的 `LIMITS` 新增 `chatTopicCountMax=5`、`chatTopicTextMax=12`；`memoryMeta` 新增 `chatTopics` / `chatFormat`，`buildMemoryMetaInstruction` 只在 chat 模式拼入，并改了 `usage` / `heading` 说明聊天模式每轮都必须输出 `<xiwo-meta>`（至少带 `topics`）。`normalizeChatTopics` 做 trim、去重（忽略大小写）、截到 1–5 个 / 每个 12 字。
+- `normalizeMessage` 把每轮 done 的 assistant 标签存入 `message.topics`；历史消息的 `text` / `topics` 之后都不再改。`normalizeConversation` 用最后一个带合法 `topics` 的 assistant 推导 `conversation.topics`；`applyAssistantTopics` 在每轮完成后用最新整组（可增删、合并、改写）整体替换 `conversation.topics`，不改旧消息；缺失/非法标签保留上一组。`topics` 不加入 `message.text`、不进 `buildApiMessages` 的历史 assistant，所以不会改变任何历史请求前缀。
+- 标签组变化时（顺序不敏感比较），不另做延迟收集，直接 `XIWO_TELEMETRY.log("info","chat_topics",{conversationId, topics, updatedAt})` 进入现有遥测队列（`XIWO_TELEMETRY.log` 原有 1.2s/1.4s 批量队列语义不变）；同组不重报。云端 `conversation_topics` 以 `(device_id, conversation_id)` 为键整组 upsert，`updated_at` 旧的事件被忽略。后台“聊天话题词云”只聚合该表内每个会话的当前标签（同一标签在每个会话计一次，按 `days` 过滤）。`GET /xiwo/admin/api/topics?days=&limit=`。
+- **家长提示词上报（只读，不做覆盖）**：只上报 `settings.tutorPrompt` 与 `settings.chatPrompt`，**`userPreferences` 绝不上报**。`state.promptReportSignature`（长度 + FNV 哈希）在 `init` 和 `saveParentChanges` 时比较；变化时 `reportPromptSnapshotIfChanged` 把 UTF-8 文本 base64 后按 240 字符/块 × 16 块一个事件发 `prompt_report_part`（`reportId, kind, part, parts, capturedAt, data`）走现有队列，以适配原生桥 300 字/6000 字截断。云端 `prompt_report_chunks` 按 device+report 收集，集齐解码进 `prompt_reports`（device+kind 最新，旧 `capturedAt` 不覆盖）；这些分片事件不写 `log_events`。管理 API `GET /xiwo/admin/api/prompts?limit=` 只读显示全文/字数/时间/设备版本。
+- `cloud/admin.html` 新增“聊天话题词云”（纯本地 DOM 渲染）和“家长自定义提示词（只读）”两块；没有编辑/推送/覆盖入口。云端 `/xiwo/admin/api/summary` 等原样未改，新增 `/topics`、`/prompts` 路由。
+- `index.html` 的开发者信息按钮文案从“你牛逼的Cousin”改为“你哥 & DeepSeek”。
+- 已用本地临时库检查（不写测试文件）：长中文+换行+emoji 的提示词拆成多 part 后重组一致；`chat_topics` 的整组覆盖、旧事件不回退、词云按会话去重。无头 Chrome（本地 mock API/上报）验证：历史轮次标签快照不变、第二次请求前缀逐字一致、历史 assistant 只有可见正文、标签变化才发 `chat_topics`、提示词只报辅导/聊天两个 kind、偏好不泄露、改提示词后重新分片上报。
+- 文案/文档已同步：`README.md`、`cloud/README.md` 的隐私描述改为明确列出两个家长提示词和话题标签上报；“我的偏好”仍不上报。
 
 ## 提示词配置（重要）
 

@@ -17,14 +17,18 @@ Routes (prefix /xiwo):
   GET  /xiwo/admin/api/logs?days=7&level=error&limit=100
   GET  /xiwo/admin/api/usage?days=7&limit=100
   GET  /xiwo/admin/api/feedback?days=7&limit=100
+  GET  /xiwo/admin/api/prompts
+  GET  /xiwo/admin/api/topics?days=7
 
-Reports are metadata only; the server never needs API keys or conversation text.
+Reports do not contain API keys or conversation message text. Two parent-editable
+prompts and chat topic labels are explicitly included for the dashboard.
 Set XIWO_REPORT_TOKEN (and build the APK with -PxiwoReportToken=...) to require
 an extra ingestion header. Reports are still optional and fail silently on the app.
 """
 from __future__ import annotations
 
 import argparse
+import base64
 import hmac
 import json
 import os
@@ -41,6 +45,8 @@ ROOT = Path(__file__).resolve().parent
 MAX_REPORT_BYTES = 128 * 1024
 MAX_EVENTS = 80
 MAX_TOKEN_VALUE = 1_000_000_000
+MAX_PROMPT_TEXT_CHARS = 100_000
+PROMPT_REPORT_KINDS = {"tutorPrompt", "chatPrompt"}
 ALLOWED_LEVELS = {"debug", "info", "warn", "error"}
 IDENTIFIER_RE = re.compile(r"^[A-Za-z0-9_.:-]{1,100}$")
 EVENT_RE = re.compile(r"^[A-Za-z0-9_.:-]{1,64}$")
@@ -145,6 +151,7 @@ def init_db(db_path: Path) -> None:
             );
             CREATE INDEX IF NOT EXISTS idx_usage_ts ON usage_events(ts DESC);
             CREATE INDEX IF NOT EXISTS idx_usage_model_ts ON usage_events(model, ts DESC);
+            CREATE INDEX IF NOT EXISTS idx_log_event_ts ON log_events(event, ts DESC);
 
             CREATE TABLE IF NOT EXISTS devices (
                 device_id TEXT PRIMARY KEY,
@@ -160,6 +167,46 @@ def init_db(db_path: Path) -> None:
                 reports INTEGER NOT NULL DEFAULT 0
             );
             CREATE INDEX IF NOT EXISTS idx_devices_seen ON devices(last_seen DESC);
+
+            CREATE TABLE IF NOT EXISTS prompt_report_chunks (
+                device_id TEXT NOT NULL,
+                report_id TEXT NOT NULL,
+                part INTEGER NOT NULL,
+                parts INTEGER NOT NULL,
+                kind TEXT NOT NULL,
+                captured_at INTEGER NOT NULL,
+                data TEXT NOT NULL,
+                received_at INTEGER NOT NULL,
+                PRIMARY KEY (device_id, report_id, part)
+            );
+            CREATE INDEX IF NOT EXISTS idx_prompt_chunks_received ON prompt_report_chunks(received_at);
+
+            CREATE TABLE IF NOT EXISTS prompt_reports (
+                device_id TEXT NOT NULL,
+                kind TEXT NOT NULL,
+                text TEXT NOT NULL,
+                char_count INTEGER NOT NULL,
+                reported_at INTEGER NOT NULL,
+                received_at INTEGER NOT NULL,
+                platform TEXT,
+                app_version TEXT,
+                web_version TEXT,
+                PRIMARY KEY (device_id, kind)
+            );
+
+            CREATE TABLE IF NOT EXISTS conversation_topics (
+                device_id TEXT NOT NULL,
+                conversation_id TEXT NOT NULL,
+                topics_json TEXT NOT NULL,
+                updated_at INTEGER NOT NULL,
+                received_at INTEGER NOT NULL,
+                platform TEXT,
+                app_version TEXT,
+                web_version TEXT,
+                PRIMARY KEY (device_id, conversation_id)
+            );
+            CREATE INDEX IF NOT EXISTS idx_conversation_topics_updated
+                ON conversation_topics(updated_at DESC);
             """
         )
         connection.commit()
@@ -255,6 +302,146 @@ def validate_envelope(data) -> tuple[dict, list]:
     return envelope, cleaned
 
 
+def event_details(event: dict) -> dict:
+    try:
+        details = json.loads(event.get("details_json") or "{}")
+    except (TypeError, ValueError):
+        return {}
+    return details if isinstance(details, dict) else {}
+
+
+def store_prompt_report_part(connection: sqlite3.Connection, envelope: dict, event: dict,
+                             received_at: int) -> bool:
+    details = event_details(event)
+    kind = details.get("kind")
+    if kind not in PROMPT_REPORT_KINDS:
+        return False
+    report_id = identifier(details.get("reportId"), 100)
+    if not report_id:
+        return False
+    parts = as_int(details.get("parts", 0), 0, 1, 200)
+    part = as_int(details.get("part", -1), -1, 0, 199)
+    if parts <= 0 or part < 0 or part >= parts:
+        return False
+    raw_data = details.get("data")
+    if not isinstance(raw_data, list) or not raw_data or len(raw_data) > 20:
+        return False
+    pieces = []
+    for item in raw_data:
+        if not isinstance(item, str) or len(item) > 500:
+            return False
+        pieces.append(item)
+    data = "".join(pieces)
+    if len(data) > 6000:
+        return False
+    captured_at = valid_timestamp(details.get("capturedAt"))
+
+    connection.execute(
+        """
+        INSERT OR IGNORE INTO prompt_report_chunks
+        (device_id, report_id, part, parts, kind, captured_at, data, received_at)
+        VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+        """,
+        (
+            envelope["device_id"], report_id, part, parts, kind, captured_at, data, received_at,
+        ),
+    )
+    inserted = connection.execute("SELECT changes() AS changed").fetchone()["changed"] > 0
+    rows = connection.execute(
+        """
+        SELECT part, parts, kind, captured_at, data
+        FROM prompt_report_chunks
+        WHERE device_id = ? AND report_id = ?
+        ORDER BY part
+        """,
+        (envelope["device_id"], report_id),
+    ).fetchall()
+    if len(rows) != parts:
+        return inserted
+    for index, row in enumerate(rows):
+        if row["part"] != index or row["parts"] != parts or row["kind"] != kind:
+            return inserted
+    encoded = "".join(row["data"] for row in rows)
+    if len(encoded) > MAX_PROMPT_TEXT_CHARS * 4:
+        return inserted
+    try:
+        text = base64.b64decode(encoded, validate=True).decode("utf-8")
+    except Exception:
+        return inserted
+    if len(text) > MAX_PROMPT_TEXT_CHARS:
+        return inserted
+    reported_at = max(valid_timestamp(row["captured_at"]) for row in rows)
+    connection.execute(
+        """
+        INSERT INTO prompt_reports
+        (device_id, kind, text, char_count, reported_at, received_at,
+         platform, app_version, web_version)
+        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+        ON CONFLICT(device_id, kind) DO UPDATE SET
+            text = excluded.text,
+            char_count = excluded.char_count,
+            reported_at = excluded.reported_at,
+            received_at = excluded.received_at,
+            platform = excluded.platform,
+            app_version = excluded.app_version,
+            web_version = excluded.web_version
+        WHERE excluded.reported_at >= prompt_reports.reported_at
+        """,
+        (
+            envelope["device_id"], kind, text, len(text), reported_at, received_at,
+            envelope["platform"], envelope["app_version"], envelope["web_version"],
+        ),
+    )
+    return inserted
+
+
+def store_chat_topics(connection: sqlite3.Connection, envelope: dict, event: dict,
+                      received_at: int) -> None:
+    details = event_details(event)
+    conversation_id = clean_text(details.get("conversationId", ""), 100)
+    raw_topics = details.get("topics")
+    if not conversation_id or not isinstance(raw_topics, list):
+        return
+    topics = []
+    seen = set()
+    for raw in raw_topics[:20]:
+        if not isinstance(raw, str):
+            continue
+        tag = clean_text(raw, 40)
+        key = tag.casefold()
+        if not tag or key in seen:
+            continue
+        seen.add(key)
+        topics.append(tag)
+        if len(topics) >= 20:
+            break
+    if not topics:
+        return
+    updated_at = valid_timestamp(details.get("updatedAt"))
+    connection.execute(
+        """
+        INSERT INTO conversation_topics
+        (device_id, conversation_id, topics_json, updated_at, received_at,
+         platform, app_version, web_version)
+        VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+        ON CONFLICT(device_id, conversation_id) DO UPDATE SET
+            topics_json = excluded.topics_json,
+            updated_at = excluded.updated_at,
+            received_at = excluded.received_at,
+            platform = excluded.platform,
+            app_version = excluded.app_version,
+            web_version = excluded.web_version
+        WHERE excluded.updated_at >= conversation_topics.updated_at
+        """,
+        (
+            envelope["device_id"], conversation_id,
+            json.dumps(topics, ensure_ascii=False, separators=(",", ":")),
+            updated_at, received_at,
+            envelope["platform"], envelope["app_version"], envelope["web_version"],
+        ),
+    )
+
+
 def store_report(db_path: Path, envelope: dict, events: list) -> tuple[int, int]:
     connection = connect_db(db_path)
     accepted = 0
@@ -263,6 +450,10 @@ def store_report(db_path: Path, envelope: dict, events: list) -> tuple[int, int]
         with connection:
             for event in events:
                 if event["type"] == "log":
+                    if event["event"] == "prompt_report_part":
+                        if store_prompt_report_part(connection, envelope, event, received_at):
+                            accepted += 1
+                        continue
                     cursor = connection.execute(
                         """
                         INSERT OR IGNORE INTO log_events
@@ -277,6 +468,8 @@ def store_report(db_path: Path, envelope: dict, events: list) -> tuple[int, int]
                             event["event"], event["message"], event["details_json"],
                         ),
                     )
+                    if cursor.rowcount > 0 and event["event"] == "chat_topics":
+                        store_chat_topics(connection, envelope, event, received_at)
                 else:
                     cursor = connection.execute(
                         """
@@ -504,6 +697,70 @@ def list_feedback(db_path: Path, days: int, limit: int = 100) -> list:
         connection.close()
 
 
+def list_prompt_reports(db_path: Path, limit: int = 50) -> list:
+    limit = max(1, min(200, int(limit)))
+    connection = connect_db(db_path)
+    try:
+        return [
+            dict(row)
+            for row in connection.execute(
+                """
+                SELECT device_id, kind, text, char_count, reported_at, received_at,
+                       platform, app_version, web_version
+                FROM prompt_reports
+                ORDER BY CASE kind WHEN 'tutorPrompt' THEN 0 WHEN 'chatPrompt' THEN 1 ELSE 2 END,
+                         reported_at DESC
+                LIMIT ?
+                """,
+                (limit,),
+            )
+        ]
+    finally:
+        connection.close()
+
+
+def build_topic_word_cloud(db_path: Path, days: int = 7, limit: int = 100) -> dict:
+    days = max(1, min(90, int(days)))
+    limit = max(1, min(500, int(limit)))
+    since = now_ms() - days * 86_400_000
+    connection = connect_db(db_path)
+    try:
+        rows = connection.execute(
+            "SELECT topics_json FROM conversation_topics WHERE updated_at >= ?", (since,)
+        ).fetchall()
+    finally:
+        connection.close()
+    counts: dict[str, dict] = {}
+    for row in rows:
+        try:
+            topics = json.loads(row["topics_json"])
+        except (TypeError, ValueError):
+            continue
+        if not isinstance(topics, list):
+            continue
+        seen = set()
+        for raw in topics:
+            if not isinstance(raw, str):
+                continue
+            tag = raw.strip()
+            key = tag.casefold()
+            if not tag or key in seen:
+                continue
+            seen.add(key)
+            entry = counts.get(key)
+            if entry is None:
+                counts[key] = {"tag": tag, "count": 1}
+            else:
+                entry["count"] += 1
+    items = sorted(counts.values(), key=lambda item: (-item["count"], item["tag"]))
+    return {
+        "ok": True,
+        "days": days,
+        "conversations": len(rows),
+        "items": items[:limit],
+    }
+
+
 class CloudServer(ThreadingHTTPServer):
     daemon_threads = True
     allow_reuse_address = True
@@ -649,6 +906,10 @@ class CloudHandler(BaseHTTPRequestHandler):
                 payload = {"ok": True, "items": list_usage(self.config.db_path, days, limit)}
             elif path == "/xiwo/admin/api/feedback":
                 payload = {"ok": True, "items": list_feedback(self.config.db_path, days, limit)}
+            elif path == "/xiwo/admin/api/prompts":
+                payload = {"ok": True, "items": list_prompt_reports(self.config.db_path, limit)}
+            elif path == "/xiwo/admin/api/topics":
+                payload = build_topic_word_cloud(self.config.db_path, days, limit)
             else:
                 self._send_error(404, "not found")
                 return

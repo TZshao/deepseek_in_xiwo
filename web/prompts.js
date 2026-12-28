@@ -27,6 +27,8 @@
     chatStarterCountMax: 3,
     chatStarterTextMax: 18,
     titleTextMax: 16,
+    chatTopicCountMax: 5,
+    chatTopicTextMax: 12,
     captionTextMax: 40,
     plotCountMax: 2,
     plotCurveMax: 3
@@ -123,9 +125,9 @@
       ),
 
       memoryMeta: {
-        heading: "【隐藏记录（可选）】",
+        heading: "【隐藏记录】",
         usage: joinLines(
-          "只有在需要记录、更新或删除长期记忆，给本轮会话命名，或想提供快捷追问时，才在正文结束后输出一个 <xiwo-meta>...</xiwo-meta>。",
+          "聊天模式每轮都必须在正文结束后输出一个 <xiwo-meta>...</xiwo-meta>（至少包含 topics）；其他模式只有在需要记录、更新或删除长期记忆，给本轮会话命名，或想提供快捷追问时，才输出这个隐藏记录。",
           "它只给程序读取：不要用代码块包住，不要在正文或思考里提它。"
         ),
 
@@ -161,10 +163,21 @@
           "只根据你本轮回复和当前对话，给真正可能接着用的追问或下一步；没有合适的不写，不要机械套用固定问句。"
         ),
 
+        chatTopics: joinLines(
+          "topics：当前是聊天模式，每轮都必须给出。根据截至本轮的全部对话，重新概括这一整个会话当前的话题标签，不是只给本轮对话的标签，也不是只写本轮新增的标签。",
+          `可以同时有多个话题；随着对话推进可以新增、删除、合并或改写，不要强行沿用旧标签。topics 必须是字符串数组，1–${LIMITS.chatTopicCountMax} 个，每个不超过 ${LIMITS.chatTopicTextMax} 字，只写简短的话题词，不要写句子或解释。`,
+          "本轮给出的 topics 是这整个会话截至本轮的最新完整标签组。"
+        ),
+
         format: joinLines(
           "格式：<xiwo-meta>",
           '{"title":"…","add":["…"],"update":[{"id":"mem_…","text":"…"}],"delete":["mem_…"],"followups":["…"]}',
           "</xiwo-meta>。不需要的字段就省略。"
+        ),
+        chatFormat: joinLines(
+          "格式：<xiwo-meta>",
+          '{"topics":["…","…"],"title":"…","add":["…"],"update":[{"id":"mem_…","text":"…"}],"delete":["mem_…"],"followups":["…"]}',
+          "</xiwo-meta>。topics 每轮必须给出，其他不需要的字段就省略。"
         )
       },
 

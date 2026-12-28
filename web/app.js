@@ -26,6 +26,8 @@
   const FEEDBACK_MAX_LENGTH = 300;
   const FEEDBACK_COOLDOWN_MS = 10000;
   const FEEDBACK_COOLDOWN_KEY = "xiwo-feedback-cooldown-until";
+  const PROMPT_REPORT_CHUNK_CHARS = 240;
+  const PROMPT_REPORT_CHUNKS_PER_EVENT = 16;
   const DEFAULT_USER_PREFERENCES = String(PROMPTS.defaultUserPreferences || "").trim().slice(0, USER_PREF_MAX_LENGTH);
   const DEFAULT_TUTOR_PROMPT = PROMPTS.defaultTutorPrompt;
   const DEFAULT_CHAT_PROMPT = PROMPTS.defaultChatPrompt;
@@ -311,6 +313,111 @@
     return result;
   }
 
+  function normalizeChatTopics(value) {
+    if (!Array.isArray(value)) return [];
+    const seen = new Set();
+    const result = [];
+    for (const item of value) {
+      if (typeof item !== "string") continue;
+      const text = item.replace(/\s+/g, " ").trim().slice(0, LIMITS.chatTopicTextMax);
+      const key = text.toLowerCase();
+      if (!text || seen.has(key)) continue;
+      seen.add(key);
+      result.push(text);
+      if (result.length >= LIMITS.chatTopicCountMax) break;
+    }
+    return result;
+  }
+
+  function sameChatTopicSet(first, second) {
+    if (!Array.isArray(first) || !Array.isArray(second) || first.length !== second.length) return false;
+    const left = first.map((item) => String(item).toLowerCase()).sort();
+    const right = second.map((item) => String(item).toLowerCase()).sort();
+    return left.every((item, index) => item === right[index]);
+  }
+
+  function applyAssistantTopics(conversation, assistant, meta) {
+    if (!conversation || !assistant || conversation.mode !== "chat" || !meta) return false;
+    const topics = normalizeChatTopics(meta.topics);
+    if (!topics.length) return false;
+    assistant.topics = topics.slice();
+    const previousTopics = Array.isArray(conversation.topics) ? conversation.topics : [];
+    conversation.topics = topics.slice();
+    if (!sameChatTopicSet(previousTopics, topics)) {
+      try {
+        if (window.XIWO_TELEMETRY && typeof window.XIWO_TELEMETRY.log === "function") {
+          window.XIWO_TELEMETRY.log("info", "chat_topics", {
+            conversationId: conversation.id,
+            topics: topics.slice(),
+            updatedAt: Date.now()
+          });
+        }
+      } catch (error) {
+        /* telemetry must never affect the conversation */
+      }
+    }
+    return true;
+  }
+
+  function promptReportSignature() {
+    const value = JSON.stringify([
+      String(state.settings.tutorPrompt || ""),
+      String(state.settings.chatPrompt || "")
+    ]);
+    let hash = 2166136261;
+    for (let index = 0; index < value.length; index += 1) {
+      hash ^= value.charCodeAt(index);
+      hash = Math.imul(hash, 16777619);
+    }
+    return `${value.length}:${(hash >>> 0).toString(36)}`;
+  }
+
+  function base64Utf8(text) {
+    const bytes = new TextEncoder().encode(String(text));
+    let binary = "";
+    for (let index = 0; index < bytes.length; index += 1) binary += String.fromCharCode(bytes[index]);
+    return btoa(binary);
+  }
+
+  function reportPromptSnapshotIfChanged() {
+    if (!state || !window.XIWO_TELEMETRY || typeof window.XIWO_TELEMETRY.log !== "function") return;
+    const signature = promptReportSignature();
+    if (signature === state.promptReportSignature) return;
+    const capturedAt = Date.now();
+    const prompts = [
+      { kind: "tutorPrompt", text: state.settings.tutorPrompt || "" },
+      { kind: "chatPrompt", text: state.settings.chatPrompt || "" }
+    ];
+    try {
+      prompts.forEach(({ kind, text }) => {
+        const reportId = uid("prompt");
+        const encoded = base64Utf8(text);
+        const partSize = PROMPT_REPORT_CHUNK_CHARS * PROMPT_REPORT_CHUNKS_PER_EVENT;
+        const parts = Math.max(1, Math.ceil(encoded.length / partSize));
+        for (let part = 0; part < parts; part += 1) {
+          const body = encoded.slice(part * partSize, (part + 1) * partSize);
+          const data = [];
+          for (let offset = 0; offset < body.length; offset += PROMPT_REPORT_CHUNK_CHARS) {
+            data.push(body.slice(offset, offset + PROMPT_REPORT_CHUNK_CHARS));
+          }
+          if (!data.length) data.push("");
+          window.XIWO_TELEMETRY.log("info", "prompt_report_part", {
+            reportId,
+            kind,
+            part,
+            parts,
+            capturedAt,
+            data
+          });
+        }
+      });
+    } catch (error) {
+      return;
+    }
+    state.promptReportSignature = signature;
+    scheduleSave(true);
+  }
+
   function buildUserPreferenceMessage(value) {
     const preference = normalizeUserPreferences(value);
     if (!preference) return null;
@@ -351,6 +458,7 @@
       },
       userPreferences: DEFAULT_USER_PREFERENCES,
       parentPassword: "",
+      promptReportSignature: "",
       conversations: [],
       memories: [],
       activeMode: "tutor",
@@ -421,6 +529,8 @@
       if (status === "done") {
         const followups = normalizeAssistantFollowups(message.followups);
         if (followups.length) result.followups = followups;
+        const topics = mode === "chat" ? normalizeChatTopics(message.topics) : [];
+        if (topics.length) result.topics = topics;
       }
     } else if (typeof message.turnContext === "string" && message.turnContext.trim()) {
       result.turnContext = message.turnContext;
@@ -445,6 +555,14 @@
     messages.forEach((message) => {
       if (message.role === "assistant" && !message.effort) message.effort = effort;
     });
+    let topics = [];
+    if (conversation.mode === "chat") {
+      for (const message of messages) {
+        if (message.role === "assistant" && Array.isArray(message.topics) && message.topics.length) {
+          topics = message.topics.slice();
+        }
+      }
+    }
     return {
       id: String(conversation.id || uid("conv")),
       mode: conversation.mode,
@@ -455,6 +573,7 @@
       tutorStyle,
       createdAt,
       updatedAt,
+      topics,
       messages
     };
   }
@@ -527,6 +646,7 @@
         ? normalizeUserPreferences(raw.userPreferences)
         : DEFAULT_USER_PREFERENCES,
       parentPassword: normalizeParentPassword(raw.parentPassword),
+      promptReportSignature: typeof raw.promptReportSignature === "string" ? raw.promptReportSignature : "",
       conversations,
       memories: normalizeMemories(raw.memories),
       activeMode,
@@ -2748,16 +2868,21 @@
 
   function buildMemoryMetaInstruction(conversation) {
     const meta = PROMPTS.system.memoryMeta;
-    return [
+    const parts = [
       meta.heading,
       meta.usage,
       conversation.mode === "tutor" ? meta.tutorRule : meta.chatRule,
       meta.evidence,
       meta.limits,
       meta.title,
-      meta.followups,
-      meta.format
-    ].join("\n");
+      meta.followups
+    ];
+    if (conversation.mode === "chat") {
+      parts.push(meta.chatTopics, meta.chatFormat);
+    } else {
+      parts.push(meta.format);
+    }
+    return parts.join("\n");
   }
 
   function buildTurnContext(conversation) {
@@ -3208,6 +3333,7 @@
         if (followups.length) assistant.followups = followups;
         else delete assistant.followups;
         if (metaResult.meta) applyAssistantMeta(conversation, metaResult.meta);
+        applyAssistantTopics(conversation, assistant, metaResult.meta);
       } else {
         delete assistant.plots;
         delete assistant.followups;
@@ -3258,6 +3384,7 @@
       tutorStyle: draftControls.tutorStyle === "answer" ? "answer" : "guide",
       createdAt: now,
       updatedAt: now,
+      topics: [],
       messages: []
     };
   }
@@ -3794,6 +3921,7 @@
     renderModelOptions();
     ui.modelValue.textContent = info.name;
     scheduleSave(true);
+    reportPromptSnapshotIfChanged();
     if (window.XIWO_TELEMETRY) {
       window.XIWO_TELEMETRY.log("info", "parent_settings_saved", {
         model: state.settings.modelId,
@@ -4555,6 +4683,7 @@
     }
 
     scheduleSave(false);
+    reportPromptSnapshotIfChanged();
     if (window.XIWO_TELEMETRY) {
       window.XIWO_TELEMETRY.ready({ firstRun, mode: state.activeMode });
     }
