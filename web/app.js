@@ -2232,7 +2232,7 @@
     }
     return (
       `<div class="empty">` +
-      `<h2>${isChat ? "今天想聊点什么？" : "把卡住的地方拿出来"}</h2>` +
+      `<h2>${isChat ? "今天想聊点什么？" : "哪里不会，问我就行"}</h2>` +
       suggestionsHtml +
       `</div>`
     );
